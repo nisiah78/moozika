@@ -1550,7 +1550,14 @@
 
   .moo-sheet {
     max-width: none !important;
-    padding: 0 !important;
+    /* Un peu d'air en haut (top only : les côtés restent à 0 pour utiliser
+       toute la largeur de la page). Avant ce correctif la valeur était 0
+       partout, ce qui — cumulé au `padding-top` de `.solfa-score` réduit lui
+       aussi à quasi rien — collait l'en-tête tout en haut de la page
+       imprimée alors que l'éditeur lui laisse respirer (canvas + feuille).
+       `@page { margin: 12mm }` donne déjà une marge de base : on ne fait que
+       retrouver une proportion cohérente avec l'écran, pas la dupliquer. */
+    padding: 0.5rem 0 0 !important;
     background: transparent !important;
     box-shadow: none !important;
   }
@@ -1558,7 +1565,9 @@
   /* ── Sol-fa ─────────────────────────────────────────────────────────── */
   .solfa-score {
     overflow: visible !important;
-    padding: 0.25rem 0 !important;
+    /* Voir commentaire `.moo-sheet` ci-dessus : c'est la combinaison des deux
+       paddings top qui reproduit la disposition éditeur. */
+    padding: 1rem 0 0.25rem !important;
     background: #fff !important;
   }
 
