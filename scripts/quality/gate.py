@@ -38,7 +38,31 @@ from dataclasses import dataclass, field, asdict
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
-REPORT_PATH = REPO / ".git" / "pr-gate-report.json"
+
+
+def _git_dir(repo: Path) -> Path:
+    """Résout le vrai répertoire git de CE worktree.
+
+    Dans un checkout normal, `<repo>/.git` est un dossier. Dans un `git
+    worktree` (utilisé par l'orchestration multi-agents), `<repo>/.git` est un
+    FICHIER pointeur (`gitdir: /chemin/vers/.git/worktrees/<nom>`) : un
+    `mkdir(<repo>/.git)` y échoue alors avec FileExistsError puisque le
+    chemin existe déjà (en tant que fichier). On lit ce pointeur pour écrire
+    le rapport au bon endroit (par worktree, donc pas de collision entre
+    agents qui commitent en parallèle sur des branches différentes).
+    """
+    dotgit = repo / ".git"
+    if dotgit.is_file():
+        text = dotgit.read_text(encoding="utf-8").strip()
+        prefix = "gitdir:"
+        if text.startswith(prefix):
+            target = Path(text[len(prefix):].strip())
+            return target if target.is_absolute() else (repo / target).resolve()
+    return dotgit
+
+
+GIT_DIR = _git_dir(REPO)
+REPORT_PATH = GIT_DIR / "pr-gate-report.json"
 THRESHOLDS_PATH = REPO / "scripts" / "quality" / "thresholds.json"
 
 # Fichiers qui ne doivent jamais entrer dans un commit.
@@ -647,7 +671,12 @@ def print_summary(report: dict) -> None:
         print(f" — stacks en échec : {', '.join(report['failed_stacks'])}")
     else:
         print()
-    print(f"  rapport : {REPORT_PATH.relative_to(REPO)}\n")
+    try:
+        rapport_display = REPORT_PATH.relative_to(REPO)
+    except ValueError:
+        # Worktree : le vrai .git vit hors de REPO (…/.git/worktrees/<nom>).
+        rapport_display = REPORT_PATH
+    print(f"  rapport : {rapport_display}\n")
 
 
 if __name__ == "__main__":
