@@ -37,9 +37,6 @@ import time
 from dataclasses import dataclass, field, asdict
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parents[2]
-
-
 def _git_dir(repo: Path) -> Path:
     """Résout le vrai répertoire git de CE worktree.
 
@@ -47,20 +44,27 @@ def _git_dir(repo: Path) -> Path:
     worktree` (utilisé par l'orchestration multi-agents), `<repo>/.git` est un
     FICHIER pointeur (`gitdir: /chemin/vers/.git/worktrees/<nom>`) : un
     `mkdir(<repo>/.git)` y échoue alors avec FileExistsError puisque le
-    chemin existe déjà (en tant que fichier). On lit ce pointeur pour écrire
-    le rapport au bon endroit (par worktree, donc pas de collision entre
-    agents qui commitent en parallèle sur des branches différentes).
+    chemin existe déjà (en tant que fichier). On délègue la résolution à git
+    lui-même (`rev-parse --git-dir`) plutôt que de re-parser le pointeur à la
+    main, pour rester correct même si son format évolue ; on écrit ainsi le
+    rapport au bon endroit (par worktree, donc pas de collision entre agents
+    qui commitent en parallèle sur des branches différentes).
     """
     dotgit = repo / ".git"
-    if dotgit.is_file():
-        text = dotgit.read_text(encoding="utf-8").strip()
-        prefix = "gitdir:"
-        if text.startswith(prefix):
-            target = Path(text[len(prefix):].strip())
-            return target if target.is_absolute() else (repo / target).resolve()
-    return dotgit
+    if dotgit.is_dir():
+        return dotgit
+    try:
+        out = subprocess.run(
+            ["git", "-C", str(repo), "rev-parse", "--git-dir"],
+            capture_output=True, text=True, check=True,
+        ).stdout.strip()
+        resolved = Path(out)
+        return resolved if resolved.is_absolute() else (repo / resolved).resolve()
+    except (subprocess.CalledProcessError, OSError):
+        return dotgit
 
 
+REPO = Path(__file__).resolve().parents[2]
 GIT_DIR = _git_dir(REPO)
 REPORT_PATH = GIT_DIR / "pr-gate-report.json"
 THRESHOLDS_PATH = REPO / "scripts" / "quality" / "thresholds.json"
