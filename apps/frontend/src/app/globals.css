@@ -1325,6 +1325,12 @@
 .solfa-lyrics-row {
   align-items: stretch;
   margin-top: 0.3rem;
+}
+
+/* Seule la dernière ligne de paroles (couplet) du système porte l'espace
+   avant le système suivant — sinon chaque couplet intermédiaire hérite du
+   même espace, ce qui gonfle l'écart entre deux couplets consécutifs. */
+.solfa-lyrics-row:last-of-type {
   padding-bottom: 1.5rem; /* espace pour les paroles entre systèmes */
 }
 

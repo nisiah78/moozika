@@ -37,8 +37,26 @@ import time
 from dataclasses import dataclass, field, asdict
 from pathlib import Path
 
+def _resolve_git_dir(repo: Path) -> Path:
+    """Répertoire git réel : dans un *git worktree*, REPO/.git est un fichier
+    pointeur (`gitdir: ...`) et non un répertoire — y créer pr-gate-report.json
+    échoue (FileExistsError). On résout alors le vrai gitdir via git lui-même."""
+    dotgit = repo / ".git"
+    if dotgit.is_dir():
+        return dotgit
+    try:
+        out = subprocess.run(
+            ["git", "-C", str(repo), "rev-parse", "--git-dir"],
+            capture_output=True, text=True, check=True,
+        ).stdout.strip()
+        resolved = Path(out)
+        return resolved if resolved.is_absolute() else (repo / resolved).resolve()
+    except (subprocess.CalledProcessError, OSError):
+        return dotgit
+
+
 REPO = Path(__file__).resolve().parents[2]
-REPORT_PATH = REPO / ".git" / "pr-gate-report.json"
+REPORT_PATH = _resolve_git_dir(REPO) / "pr-gate-report.json"
 THRESHOLDS_PATH = REPO / "scripts" / "quality" / "thresholds.json"
 
 # Fichiers qui ne doivent jamais entrer dans un commit.
@@ -647,7 +665,11 @@ def print_summary(report: dict) -> None:
         print(f" — stacks en échec : {', '.join(report['failed_stacks'])}")
     else:
         print()
-    print(f"  rapport : {REPORT_PATH.relative_to(REPO)}\n")
+    try:
+        report_display = REPORT_PATH.relative_to(REPO)
+    except ValueError:
+        report_display = REPORT_PATH
+    print(f"  rapport : {report_display}\n")
 
 
 if __name__ == "__main__":
