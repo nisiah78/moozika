@@ -36,6 +36,13 @@ class TestPitchResolution(unittest.TestCase):
         # ta = si bémol en do majeur.
         self.assertEqual(_pc(resolve_pitch("ta", 0, "C", 4)), ("B", -1, 4))
 
+    def test_ma_syllable_removed(self):
+        # "ma" n'existe pas en sol-fa (décision produit) : plus de token
+        # d'entrée pour le 3e degré abaissé -> erreur de parsing explicite,
+        # jamais une résolution silencieuse.
+        with self.assertRaises(KeyError):
+            resolve_pitch("ma", 0, "C", 4)
+
     def test_octave_marks(self):
         self.assertEqual(_pc(resolve_pitch("d", 1, "C", 4)), ("C", 0, 5))
         self.assertEqual(_pc(resolve_pitch("d", -1, "C", 4)), ("C", 0, 3))
@@ -51,7 +58,16 @@ class TestSyllableOfPitch(unittest.TestCase):
     """Inverse de resolve_pitch : hauteur absolue -> syllabe mouvable-do."""
 
     # Syllabes canoniques (diatoniques + chromatiques du dialecte malgache).
-    CANONICAL = list(DIATONIC.keys()) + list(CHROMATIC_REVERSE.values())
+    # dict.fromkeys dé-duplique en préservant l'ordre : CHROMATIC_REVERSE a
+    # deux clés -- (2, +1) et (3, -1) -- qui pointent toutes deux vers "ri"
+    # (décision produit : "ma" n'existe plus), donc sans dédup le roundtrip
+    # testerait deux fois le même cas (2, +1) et perdrait silencieusement sa
+    # couverture de (3, -1). Le cas (3, -1) est testé explicitement à part
+    # (cf. test_eb_syllable_is_ri ci-dessous) puisque le roundtrip seul ne
+    # peut pas distinguer les deux degrés une fois réduits à la même syllabe.
+    CANONICAL = list(dict.fromkeys(
+        list(DIATONIC.keys()) + list(CHROMATIC_REVERSE.values())
+    ))
 
     def test_roundtrip_all_tonics_syllables_octaves(self):
         """Pour toute tonique × syllabe canonique × registre, resolve puis
@@ -70,6 +86,13 @@ class TestSyllableOfPitch(unittest.TestCase):
                             f"{tonic} {core}{'+' * max(shift, 0)}"
                             f"{'-' * max(-shift, 0)} @o{doh_octave}",
                         )
+
+    def test_eb_syllable_is_ri(self):
+        # Mi bémol (degré 3 baissé) en Do majeur -> "ri" (décision produit :
+        # "ma" n'existe plus, cf. CHROMATIC_REVERSE[(3, -1)]). Même syllabe
+        # de sortie que le 2e degré haussé (ré dièse), asymétrie assumée :
+        # cf. music-theory.md §4.3 / solfa-format.md §2.
+        self.assertEqual(syllable_of_pitch("E", -1, 4, "C", 4), ("ri", 0))
 
     def test_enharmonic_fallback(self):
         # mi♯ = fa (même octave).

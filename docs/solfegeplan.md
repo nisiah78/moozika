@@ -45,11 +45,17 @@ Le numérateur d'`octave_shift` est toujours multiple de 7 → division exacte, 
 **Table (degree, delta) → syllabe canonique** (dialecte malgache ; à mettre dans `keys.py`, miroir de
 `DIATONIC`/`CHROMATIC`) :
 
+> **Historique/obsolète** : ce plan a été écrit avant la décision produit qui a supprimé la syllabe
+> « ma » (elle n'existe pas en sol-fa). La ligne « degré 3 baissé » ci-dessous est donc **fausse** —
+> la référence à jour est `packages/shared-contracts/music-theory.md` §4.3 et
+> `packages/shared-contracts/solfa-format.md` §2 : le degré 3 baissé (mi bémol) s'écrit désormais
+> `ri`, la même syllabe que le degré 2 haussé (ré dièse).
+
 | degré | 0 (diat.) | +1 (haussé) | −1 (baissé) |
 | --- | --- | --- | --- |
 | 1 | `d` | `di` | (enharm.) |
 | 2 | `r` | `ri` | `ra` |
-| 3 | `m` | (enharm.) | `ma` |
+| 3 | `m` | (enharm.) | `ri` (⚠️ était `ma` dans ce plan initial, décision revue depuis) |
 | 4 | `f` | `fi` | (enharm.) |
 | 5 | `s` | `si` | `sa` |
 | 6 | `l` | `li` | `la` |

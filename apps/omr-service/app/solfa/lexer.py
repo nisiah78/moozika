@@ -41,7 +41,7 @@ _ATOM_RE = re.compile(r"-|_|[A-Za-z]+[',_]*")
 # Syllabes sol-fa (chromatismes avant monogrammes) pour découper un triolet `drm`.
 _TRIPLET_ATOM_RE = re.compile(
     r"(-|_|0|"
-    r"de|fe|se|di|ri|ra|ma|fi|si|sa|li|la|ta|"
+    r"de|fe|se|di|ri|ra|fi|si|sa|li|la|ta|"
     r"[drmfslt])"
     r"([',_]*)",
     re.IGNORECASE,

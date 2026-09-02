@@ -39,7 +39,7 @@ DIATONIC = {"d": 1, "r": 2, "m": 3, "f": 4, "s": 5, "l": 6, "t": 7}
 
 # Syllabes chromatiques -> (degré de base, delta d'altération relatif au diatonique).
 # Le dialecte malgache hausse avec le suffixe « -i » (di ri fi si li) et
-# abaisse avec « -a/-e » (ta ra ma la...). On accepte aussi les formes
+# abaisse avec « -a/-e » (ta ra sa la...). On accepte aussi les formes
 # Curwen classiques (de fe se) comme alias.
 CHROMATIC = {
     # haussés (dièses)
@@ -53,7 +53,11 @@ CHROMATIC = {
     "li": (6, +1),   # la dièse
     # abaissés (bémols)
     "ra": (2, -1),   # ré bémol
-    "ma": (3, -1),   # mi bémol
+    # Note : le 3e degré abaissé (mi bémol) n'a PAS de token d'entrée dédié.
+    # "ma" n'existe pas en sol-fa (décision produit) ; ce degré/delta se lit et
+    # s'écrit "ri" (cf. CHROMATIC_REVERSE), qui reste réservé en ENTRÉE au 2e
+    # degré haussé (ré dièse) — asymétrie assumée, cf. docstring de
+    # CHROMATIC_REVERSE ci-dessous.
     "sa": (5, -1),   # sol bémol
     "la": (6, -1),   # la bémol
     "lo": (6, -1),   # (alias)
@@ -134,9 +138,20 @@ FIFTHS_TO_TONIC = {fifths: tonic for tonic, (_letter, fifths) in TONIC_MAP.items
 DIATONIC_REVERSE = {v: k for k, v in DIATONIC.items()}
 
 # (degré, delta) -> syllabe canonique (dialecte malgache : haussé -i, baissé -a).
+#
+# Cas particulier (2, +1) / (3, -1) : le 2e degré haussé (ré dièse) et le 3e
+# degré abaissé (mi bémol) partagent la MÊME syllabe de sortie "ri" (décision
+# produit : "ma" n'existe pas en sol-fa et ne doit plus jamais être ni produit
+# ni accepté). Un dict peut avoir deux clés pointant vers la même valeur —
+# mécaniquement sans risque. Asymétrie assumée en ENTRÉE (`CHROMATIC` ci-dessus) :
+# le texte "ri" résout toujours vers (2, +1), jamais vers (3, -1) ; un aller-retour
+# texte -> hauteur -> texte d'un mi bémol produira donc "ri" en sortie, qui se
+# résoudra en ré dièse en relecture (même hauteur audible, orthographe différente
+# — cohérent avec le sol-fa comme notation de degré/syllabe chantée, pas de
+# hauteur fixe).
 CHROMATIC_REVERSE = {
     (1, +1): "di", (2, +1): "ri", (4, +1): "fi", (5, +1): "si", (6, +1): "li",
-    (2, -1): "ra", (3, -1): "ma", (5, -1): "sa", (6, -1): "la", (7, -1): "ta",
+    (2, -1): "ra", (3, -1): "ri", (5, -1): "sa", (6, -1): "la", (7, -1): "ta",
 }
 
 # Cas hors table : re-épellation enharmonique -> (syllabe, décalage d'octave).
