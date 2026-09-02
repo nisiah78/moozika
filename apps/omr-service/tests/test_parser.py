@@ -157,6 +157,30 @@ class TestParser(unittest.TestCase):
         with self.assertRaises(ParseError):
             parse_solfa("d : r", tonic="H")  # tonique inconnue
 
+    def test_ma_syllable_rejected_strict_degraded_to_rest(self):
+        """"ma" n'existe plus en sol-fa (décision produit) : erreur explicite
+        en saisie stricte, silence placeholder (jamais une note fausse) en
+        dégradation OCR -- cf. règle CLAUDE.md sur les temps manquants."""
+        # Saisie manuelle (strict) : "ma" est une syllabe inconnue -> erreur
+        # claire plutôt qu'une résolution silencieuse en degré 3 baissé.
+        with self.assertRaises(ParseError):
+            parse_solfa("d : ma : s : -", tonic="C")
+
+        # Pipeline OCR (degrade=True) : le temps illisible devient un silence
+        # « incertain » (temps présent, note non lue), pas une note devinée,
+        # et le total de temps de la mesure reste correct (aucune perte).
+        model = parse_solfa("d : ma : s : -", tonic="C", degrade=True)
+        notes = model.measures[0].notes
+        self.assertFalse(notes[0].is_rest)
+        self.assertEqual(notes[0].pitch.step, "C")
+        self.assertTrue(notes[1].is_rest)
+        self.assertTrue(notes[1].uncertain)
+        self.assertEqual(notes[1].duration, notes[0].duration)  # 1 temps, pas plus/moins
+        self.assertFalse(notes[2].is_rest)
+        self.assertEqual(notes[2].pitch.step, "G")
+        # d(1) + silence(1) + s(1) + tenue(1) = 4 temps, rien de perdu.
+        self.assertEqual(sum(n.duration for n in notes), 4 * notes[0].duration)
+
 
 class TestLenientSubdivision(unittest.TestCase):
     """Subdivisions impaires (OCR/PDF) : tolérées par arrondi en mode lenient,
