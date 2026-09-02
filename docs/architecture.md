@@ -222,36 +222,60 @@ Web Audio seul sonne artificiel → **Tone.js + SoundFont** (Salamander). Surlig
 
 ---
 
-## 10. Flux asynchrone (upload → résultat)
+## 10. Flux asynchrone (upload → résultat) — **implémenté**
 
 ```mermaid
 sequenceDiagram
     participant C as Client (Next.js)
     participant S as Symfony API
-    participant Q as Redis (Messenger)
-    participant P as FastAPI (OMR)
-    participant DB as PostgreSQL
+    participant Q as Postgres (Messenger doctrine://)
+    participant W as api-worker
+    participant P as FastAPI (omr-service)
+    participant A as audiveris-service
     participant O as MinIO/R2
 
-    C->>S: POST /scores (fichier + type)
-    S->>S: vérifie quota + auth
-    S->>O: stocke le fichier source
-    S->>DB: crée Score + Job (status=queued)
-    S-->>C: 202 { jobId, scoreId }
-    S->>Q: dispatch RecognizeMessage
-    Q->>P: POST /recognize (url fichier, type)
-    P->>O: télécharge le fichier
-    P->>P: prétraitement → Audiveris | parseur sol-fa
-    P->>P: MusicXML (+ conversion sol-fa)
-    P-->>S: { musicxml, confidence }
-    S->>O: stocke asset MusicXML
-    S->>DB: Job=done, Score prêt
-    S-->>C: notification (Mercure/SSE ou polling)
+    C->>S: POST /transcriptions (multipart)
+    S->>O: stocke la source (uploads/{jobId}/)
+    S->>Q: crée TranscriptionJob + dispatch TranscribeMessage{jobId}
+    S-->>C: 202 { id, status: queued }
+    Q->>W: consomme (un seul consommateur)
+    W->>O: relit la source
+    W->>P: POST /pdf/parse/stream (multipart, SSE)
+    P->>A: POST /recognize (chemin portée)
+    P-->>W: progress / voice / done / error
+    W->>S: persiste phase+pct (throttlé) et publie sur Mercure
+    W->>O: stocke le MusicXML ; crée le Score
+    C->>C: GET /transcriptions/{id} puis EventSource sur le hub
     C->>S: GET /scores/{id}
-    S-->>C: MusicXML + métadonnées
 ```
 
-**Queue = Messenger + Redis** (suffisant, base_plan a raison). Temporal seulement quand le workflow s'allongera (correction IA, paroles, transposition, multi-export). Notification temps réel : **Mercure** (natif Symfony) ou polling simple en v1.
+**Décisions actées, et pourquoi.**
+
+| Sujet | Retenu | Motif |
+| --- | --- | --- |
+| Transport | **Messenger + `doctrine://`** sur le Postgres existant | Zéro conteneur nouveau ; c'est aussi le défaut de la recipe Symfony. RabbitMQ n'apporte ni état de tâche ni canal navigateur, et son `consumer_timeout` de 30 min requeue les messages d'un canal entier sur un ack tardif. Temporal reste pertinent quand le workflow s'allongera — mais il ne résout **pas** l'annulation (les activités qui ne heartbeat pas ne sont pas annulables). |
+| Worker | **Consommateur Symfony**, jamais Python | Python reste sans état : ni queue, ni base, ni identifiants de stockage. Un worker Python écrivant en base dupliquerait le mapping des entités. |
+| Process | **Conteneur séparé `api-worker`** | `apps/api` est servi par `php -S`, **mono-worker** : une transcription de 30 min dans le process HTTP gèlerait toute l'API. |
+| Notification | **Mercure** (`§16` tranché) | Le front n'avait ni contexte global ni lib temps réel ; `EventSource` natif suffit car l'abonnement est un GET. Une panne du hub ne fait pas échouer une transcription. |
+| Modèle | Entité **`TranscriptionJob` autonome** | Écart assumé vs §12 : `ScoreService::create()` exige un `musicxml` non vide et un `Score` a toujours ≥ 1 `ScoreVersion`. Créer un `Score` « en attente » casserait cet invariant. Le job pointe vers le `Score` **au succès seulement** (`ON DELETE SET NULL`). |
+
+**Réglages non négociables** (ils ont chacun coûté un incident) :
+- `redeliver_timeout: 7200` — au défaut de 3600 s, un job de 30 min encore en cours est
+  considéré perdu et **redélivré** en parallèle.
+- Le timeout HTTP du worker vers `omr-service` est aligné sur `max_duration` : les heartbeats
+  annoncés toutes les 5 s **ne sont pas fiables** (mesuré : jusqu'à **93,6 s** de silence, l'OCR
+  natif retenant le GIL). Un timeout d'inactivité court déclenchait à tort et lançait une
+  seconde reconnaissance pendant que la première tournait.
+- `pcntl` doit être présent dans l'image `api`, sinon `messenger:consume` ne gère pas SIGTERM et
+  un `docker compose stop` laisse un job zombie.
+
+**Annulation.** Coopérative de bout en bout (voir `omr-stream.md`) : Symfony marque l'intention,
+le worker la constate entre deux événements, `omr-service` s'arrête à un point de contrôle, et
+`audiveris-service` tue le **groupe** de processus (Ghostscript compris). Gaspillage borné à une
+page — mesuré à **~78 % évité**. Un scan mono-page reste non interruptible pendant son OCR.
+
+**Entretien.** `app:transcriptions:cleanup` reprend les jobs zombies (un worker tué laisse un
+`running` éternel) et purge les jobs terminés anciens. À planifier périodiquement.
 
 ---
 
@@ -421,6 +445,7 @@ gantt
 | --- | --- | --- |
 | **Reconnaissance sol-fa** sans outil existant | Élevé | Spike Phase 3 sur un **sous-ensemble** (1 voix, format d'un recueil précis) ; option de repli : **saisie manuelle** du sol-fa au lieu d'OMR |
 | Précision Audiveris sur partitions denses/scannées | Moyen | Bon prétraitement OpenCV ; afficher le **score de confiance** ; édition pour corriger |
+| **Paroles (lyrics) non extraites côté portée** — vérifié 2026-08-31 : `docs/solfege/light/bpi-bp1340.pdf` (paroles imprimées visibles) → Audiveris via `audiveris-service` ne produit AUCUN `<lyric>` dans le MusicXML brut (juste le `<lyric-font>` de style). `tessdata` (OCR interne d'Audiveris, `/root/.config/AudiverisLtd/audiveris/tessdata`) est **vide** dans l'image ; même après y copier `eng.traineddata`, ZÉRO texte n'est reconnu (ni paroles, ni titre/compositeur — l'étape `TEXTS` d'Audiveris semble non fonctionnelle dans ce conteneur, pas seulement mal configurée pour les paroles). Cause précise non creusée (hypothèse : incompatibilité de version entre le moteur Tesseract embarqué par Audiveris 5.11 et un fichier `.traineddata` Tesseract 5). Élevé | Ne pas construire de plomberie aval (consolidate.py/merge.py/to_solfa.py) tant que la cause n'est pas corrigée dans `apps/audiveris-service/Dockerfile` et re-vérifiée sur une fixture réelle. En attendant : saisie manuelle des paroles après conversion en sol-fa (`POST /solfa/parse`). Côté **sol-fa PDF/scan** (`app/pdf/`), l'extraction fonctionne : `layout.py` détecte et aligne les lignes de paroles par position (voir `_system_lyric_rows`/`_lyric_measures_for_voice`), sans dépendre d'Audiveris. |
 | **Édition** interactive plus lourde que prévu | Moyen | v1 = édition **niveau modèle** (pas de drag libre) |
 | Poids/complexité image Audiveris (Java dans service Python) | Moyen | Conteneur `audiveris` séparé, appelé en CLI/HTTP |
 | SATB / multi-voix en sol-fa | Moyen | v1 monophonique/une voix, polyphonie plus tard |
@@ -434,6 +459,8 @@ gantt
 - ~~Recueil/gabarit de référence pour cadrer le Pipeline B~~ → **fait** : `docs/jesoa-tsy-mba-mandao.pdf` sert de référence. Le module `app/pdf` lit les PDF **typographiés** (ToUnicode) et bascule en **OCR** (OpenCV + Tesseract) pour les PDF/images **scannés**.
 - ~~Changement de tonalité en cours de partition (modulation)~~ → **fait** : géré dans **les deux sens** (mouvable-do). Le marqueur `(Doh=X)` en tête de mesure est lu par le parseur sol-fa (`lexer`/`parser` : tonique effective par cellule, `key_tonic`/`key_fifths` sur la mesure) et écrit par `to_solfa` ; côté portée, `from_musicxml` reporte tout changement d'armure `<key>` sur la mesure (au lieu de le refuser). Le front réémet `(Doh=X)` dans la notation renvoyée au parseur. **Convention** : `doh_octave` unique pour toute la voix — la section modulée s'épelle dans le registre naturel du nouveau doh (le compositeur ajuste avec `'`/`,`). Le **mode** seul (même armure, ex. Do maj ↔ La min) ne change pas le doh (la-based).
 - Monophonie vs polyphonie (SATB) pour la v1.
-- Notification temps réel : Mercure vs polling.
+- ~~Notification temps réel : Mercure vs polling~~ → **tranché : Mercure** (§10). Abonnés
+  anonymes en v1 faute d'auth : la protection d'un job repose sur l'UUID indevinable de son
+  topic — à reprendre avec l'entité `User`.
 - Confirmation Vanilla Pay + tarification du plan payant.
 - Hébergement : Coolify auto-hébergé (le free tier dépend du serveur que tu fournis).

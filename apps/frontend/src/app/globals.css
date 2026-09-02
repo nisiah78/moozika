@@ -434,6 +434,8 @@
   .moo-sheet--read .solfa-meta-chip-x,
   .moo-sheet--read .solfa-beat-chip-x,
   .moo-sheet--read .solfa-addvoice-row,
+  .moo-sheet--read .solfa-lyrics-plus,
+  .moo-sheet--read .solfa-lyrics-trash,
   .moo-sheet--read .staff-stage button {
     display: none !important;
   }
@@ -1331,8 +1333,61 @@
 }
 
 .solfa-label--lyrics {
-  /* étiquette vide — même hauteur pour aligner */
+  align-items: flex-start;
   min-height: 1.9rem;
+  gap: 0.15rem;
+}
+
+/* + (ajouter un couplet) et poubelle (supprimer la ligne), dans la colonne
+   étiquette avant le début de chaque ligne de paroles — poubelle à droite du +. */
+.solfa-lyrics-plus,
+.solfa-lyrics-trash {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 0.85rem;
+  height: 0.85rem;
+  flex: 0 0 auto;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  color: var(--solfa-muted);
+  cursor: pointer;
+  padding: 0;
+  opacity: 0;
+  transition: opacity 0.12s ease, color 0.12s ease;
+}
+
+.solfa-lyrics-plus {
+  border: 1px solid var(--solfa-rule);
+  background: var(--paper);
+  font-size: 0.65rem;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.solfa-system:hover .solfa-lyrics-plus,
+.solfa-system:hover .solfa-lyrics-trash,
+.solfa-lyrics-plus:focus-visible,
+.solfa-lyrics-trash:focus-visible {
+  opacity: 1;
+}
+
+.solfa-lyrics-plus:hover {
+  color: var(--solfa-ink);
+  border-color: var(--solfa-ink);
+}
+
+.solfa-lyrics-trash:hover {
+  color: var(--err);
+}
+
+.solfa-lyrics-trash:disabled {
+  cursor: not-allowed;
+}
+
+.solfa-lyrics-trash:disabled:hover {
+  color: var(--solfa-muted);
 }
 
 /* ── Input paroles ────────────────────────────────────────────────────── */
@@ -1457,6 +1512,8 @@
   .solfa-beat-plus,
   .solfa-meta-chip-x,
   .solfa-beat-chip-x,
+  .solfa-lyrics-plus,
+  .solfa-lyrics-trash,
   .staff-stage button {
     display: none !important;
   }
