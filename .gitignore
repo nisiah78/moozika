@@ -29,3 +29,6 @@ docs/**/*.tiff
 docs/**/*.ico
 docs/**/*.webp
 docs/draft/*
+
+# État local de la pipeline d'orchestration (jamais commité)
+.claude-orchestrator/
