@@ -38,7 +38,33 @@ from dataclasses import dataclass, field, asdict
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
-REPORT_PATH = REPO / ".git" / "pr-gate-report.json"
+
+
+def _git_dir() -> Path:
+    """Résout le vrai répertoire git.
+
+    Dans un checkout normal, ``REPO/.git`` est un dossier. Dans un **git
+    worktree** (utilisé par le pipeline d'orchestration pour isoler chaque
+    sous-tâche), ``REPO/.git`` est un simple fichier pointeur
+    (``gitdir: <chemin-absolu>``) — ``mkdir(exist_ok=True)`` sur son parent
+    lève alors ``FileExistsError`` (le parent existe mais n'est pas un
+    dossier). On résout donc le vrai dossier avant d'y écrire le rapport.
+    """
+    dot_git = REPO / ".git"
+    if dot_git.is_dir():
+        return dot_git
+    if dot_git.is_file():
+        text = dot_git.read_text(encoding="utf-8").strip()
+        prefix = "gitdir:"
+        if text.startswith(prefix):
+            target = Path(text[len(prefix):].strip())
+            if not target.is_absolute():
+                target = (REPO / target).resolve()
+            return target
+    return dot_git
+
+
+REPORT_PATH = _git_dir() / "pr-gate-report.json"
 THRESHOLDS_PATH = REPO / "scripts" / "quality" / "thresholds.json"
 
 # Fichiers qui ne doivent jamais entrer dans un commit.
@@ -647,7 +673,12 @@ def print_summary(report: dict) -> None:
         print(f" — stacks en échec : {', '.join(report['failed_stacks'])}")
     else:
         print()
-    print(f"  rapport : {REPORT_PATH.relative_to(REPO)}\n")
+    try:
+        report_display = REPORT_PATH.relative_to(REPO)
+    except ValueError:
+        # Worktree : le vrai .git vit hors de REPO (voir _git_dir) -> chemin absolu.
+        report_display = REPORT_PATH
+    print(f"  rapport : {report_display}\n")
 
 
 if __name__ == "__main__":

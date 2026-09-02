@@ -48,7 +48,10 @@ const CHROMATIC: Record<string, [number, number]> = {
   se: [5, 1],
   li: [6, 1],
   ra: [2, -1],
-  ma: [3, -1],
+  // Pas de token d'entrée pour le 3e degré abaissé (mi bémol) : "ma" n'existe
+  // pas en sol-fa (décision produit) ; ce degré/delta se lit et s'écrit "ri"
+  // en sortie (cf. CHROMATIC_REVERSE), qui reste réservé en entrée au 2e degré
+  // haussé (ré dièse) — miroir de apps/omr-service/app/solfa/keys.py.
   sa: [5, -1],
   la: [6, -1],
   lo: [6, -1],
@@ -65,6 +68,9 @@ const DIATONIC_REVERSE: Record<number, string> = {
   7: "t",
 };
 
+// (2:+1) et (3:-1) partagent la même syllabe de sortie "ri" (ré dièse / mi
+// bémol) : décision produit, "ma" n'existe plus. Asymétrie assumée : "ri" en
+// entrée résout toujours vers (2,+1), jamais (3,-1).
 const CHROMATIC_REVERSE: Record<string, string> = {
   "1:+1": "di",
   "2:+1": "ri",
@@ -72,7 +78,7 @@ const CHROMATIC_REVERSE: Record<string, string> = {
   "5:+1": "si",
   "6:+1": "li",
   "2:-1": "ra",
-  "3:-1": "ma",
+  "3:-1": "ri",
   "5:-1": "sa",
   "6:-1": "la",
   "7:-1": "ta",

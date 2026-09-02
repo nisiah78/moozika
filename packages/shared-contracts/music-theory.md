@@ -174,10 +174,24 @@ Les deux donnent la même hauteur en majeur ; la 2ᵉ garde le bon `step`/`alter
 ### 4.3 Chromatismes (dialecte malgache)
 
 Les syllabes altérées haussent (`-i` : `di ri fi si li`) ou abaissent
-(`-a` : `ra ma sa la ta`) un degré d'un demi-ton. Table canonique et alias
+(`-a` : `ra sa la ta`) un degré d'un demi-ton. Table canonique et alias
 Curwen : voir `solfa-format.md` §2 et `keys.py: CHROMATIC`. Une altération
 chromatique est un `delta` ±1 ajouté au degré diatonique — **pas** un nouveau
 degré.
+
+**Cas particulier : le 3e degré abaissé (mi bémol) n'a pas de syllabe dédiée.**
+La syllabe « ma » **n'existe pas** en sol-fa (décision produit — elle ne doit
+plus jamais être ni produite ni acceptée en entrée) : le 3e degré abaissé
+s'écrit et se lit **« ri »**, la même syllabe que le 2e degré haussé (ré
+dièse). C'est un choix assumé, pas un oubli : les deux hauteurs sont
+identiques en tempérament égal (D♯ ≡ E♭) et le sol-fa note un **degré chanté**,
+pas une orthographe fixe de portée. Asymétrie qui en découle : en **sortie**
+(`keys.py: CHROMATIC_REVERSE`), `(2, +1)` et `(3, -1)` pointent tous deux vers
+`"ri"` ; en **entrée** (`keys.py: CHROMATIC`), le token texte `"ri"` ne résout
+que vers `(2, +1)` — il n'existe **aucun** token d'entrée pour `(3, -1)`. Un
+aller-retour texte → hauteur → texte d'un mi bémol produit donc `"ri"`, qui se
+relit comme un ré dièse (même son, degré différent) : perte d'orthographe
+acceptée, cohérente avec la nature du sol-fa.
 
 ### 4.4 Gammes mineures 🚧
 

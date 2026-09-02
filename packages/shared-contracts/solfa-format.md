@@ -35,14 +35,23 @@ Chromatismes (dialecte malgache : haussé en `-i`, baissé en `-a`) :
 | Syllabe | Sens |
 | --- | --- |
 | `di` (`de`) | degré 1 haussé (do♯) |
-| `ri` / `ra` | degré 2 haussé / baissé |
-| `ma` | degré 3 baissé |
+| `ri` | degré 2 haussé (ré♯) **et** degré 3 baissé (mi♭) — voir note ci-dessous |
+| `ra` | degré 2 baissé |
 | `fi` (`fe`) | degré 4 haussé (fa♯) |
 | `si` (`se`) / `sa` | degré 5 haussé / baissé |
 | `li` / `la` | degré 6 haussé / baissé |
 | `ta` | degré 7 baissé (si♭) |
 
 Les formes Curwen classiques (`de`, `fe`, `se`) sont acceptées comme alias.
+
+> **La syllabe « ma » n'existe pas** en sol-fa (décision produit) : elle n'est
+> ni produite ni acceptée en entrée. Le 3e degré baissé (mi bémol) s'écrit et
+> se lit `ri` — la même syllabe que le 2e degré haussé (ré dièse), car les
+> deux hauteurs sont identiques en tempérament égal et le sol-fa note un degré
+> chanté, pas une orthographe fixe. En **entrée**, le token `ri` ne résout
+> toutefois que vers le 2e degré haussé (asymétrie assumée — cf.
+> `music-theory.md` §4.3) : un aller-retour d'un mi bémol produit `ri`, qui se
+> relit comme un ré dièse (même son, degré différent).
 
 **Octave** (suffixe répétable) : `'` monte d'une octave, `,` **ou** `_` descend.
 Ex. `d'` = doh à l'octave supérieure, `s,` = soh à l'octave inférieure.

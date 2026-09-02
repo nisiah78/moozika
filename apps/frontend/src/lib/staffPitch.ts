@@ -10,7 +10,7 @@ export interface AbsPitch {
 
 /**
  * Options du dropdown — sol-fa tonique mouvable-do (degrés), pas le solfège fixe.
- * En tonalité A, `m` = C♯ (mi), pas « Do » fixe (= C → ma).
+ * En tonalité A, `m` = C♯ (mi), pas « Do » fixe (où C serait toujours « do »).
  */
 export const SOLFEGE_OPTIONS = [
   { id: "rest", label: "Silence", kind: "rest" as const },
