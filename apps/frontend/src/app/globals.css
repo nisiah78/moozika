@@ -504,7 +504,11 @@
   --solfa-muted: color-mix(in srgb, var(--paper-ink) 55%, transparent);
   --solfa-rule: var(--paper-div);
   --solfa-paper: var(--paper);
-  --solfa-label-w: 2.6rem;   /* largeur colonne étiquette (num + abbr voix) */
+  /* Colonne étiquette (abbr voix S/T/B, boutons +/poubelle de couplet)
+     retirée pour rendre sa largeur à la notation — `.solfa-label` passe en
+     `display:none`, voir plus bas. Variable gardée à 0 (au lieu de 2.6rem)
+     par cohérence si jamais `.solfa-label` était un jour réaffiché. */
+  --solfa-label-w: 0;
   --solfa-bar-w: 0.8rem;     /* largeur d'une barre de mesure | */
   --solfa-sep-w: 1.2rem;     /* largeur d'un séparateur : ou ! */
   --solfa-font-size: 0.9rem;
@@ -901,16 +905,41 @@
   min-height: var(--solfa-line-h);
 }
 
-/* Colonne étiquette : numéro de mesure + abréviation voix */
+/* Colonne étiquette (abbr voix S/T/B sur les rangées de notes, boutons
+   +/poubelle de couplet sur la rangée paroles) : retirée du flux flex pour
+   rendre sa largeur à la notation — chaque système gagne `--solfa-label-w`
+   (2.6rem avant ce fix) de largeur utile. `display:none` plutôt que
+   `--solfa-label-w:0` seul : sans ça le contenu déborderait hors de la
+   boîte à largeur nulle au lieu de disparaître proprement (`flex:0 0 0` ne
+   force pas les enfants à rétrécir). Exception : `.solfa-voice-row
+   .solfa-label` ci-dessous, qui réaffiche l'abréviation de voix — jamais
+   les boutons de couplet (`.solfa-lyrics-row .solfa-label` reste masqué). */
 .solfa-label {
-  flex: 0 0 var(--solfa-label-w);
-  width: var(--solfa-label-w);
+  display: none;
+}
+
+/* Abréviation de voix (S/T/B) : réaffichée en survol (overlay) plutôt que
+   dans une colonne flex — `position:absolute` retire la boîte du flux, donc
+   `.solfa-row-content` (flex:1) garde 100% de la largeur de la ligne et les
+   cellules de note ne rétrécissent pas. Le texte se loge dans le padding
+   gauche déjà existant de `.solfa-score`/`.moo-sheet` (aucune largeur
+   ajoutée), `right:100%` colle son bord droit au bord gauche de la ligne —
+   au plus près des notes, dans l'espace disponible à sa droite. */
+.solfa-voice-row {
+  position: relative;
+}
+
+.solfa-voice-row .solfa-label {
   display: flex;
+  position: absolute;
+  right: 100%;
+  top: 0;
+  bottom: 0;
   align-items: baseline;
-  gap: 0.15rem;
   padding-right: 0.3rem;
   justify-content: flex-end;
   user-select: none;
+  pointer-events: none;
 }
 
 .solfa-abbr {
@@ -1481,7 +1510,6 @@
 
 @media (max-width: 640px) {
   .solfa-score {
-    --solfa-label-w: 2rem;
     --solfa-bar-w: 0.55rem;
     --solfa-sep-w: 0.9rem;
     --solfa-font-size: 0.78rem;
