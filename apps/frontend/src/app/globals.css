@@ -1238,8 +1238,17 @@
   color: var(--err);
 }
 
+/* `align-items: baseline` casserait l'alignement : le séparateur fantôme
+   (`.solfa-sep--ghost`, texte ":"/"!" en `--solfa-font-size`/`--solfa-line-h`)
+   n'existe que pour les temps qui ne sont PAS les derniers d'une mesure — le
+   dernier temps n'a donc qu'un seul enfant (l'input). La baseline calculée par
+   flexbox dépend du nombre/des métriques des enfants du groupe : avec ou sans
+   ce séparateur (dont la police diffère de celle de l'input), la baseline
+   résultante change, ce qui décale verticalement le soulignement de l'input
+   d'un mot à l'autre selon sa position dans la mesure. `flex-end` ignore les
+   métriques de police : tous les inputs se calent sur le même bord bas. */
 .solfa-measure--lyrics .solfa-beat-group {
-  align-items: baseline;
+  align-items: flex-end;
 }
 
 /* ── Groupe temps : note + séparateur ─────────────────────────────────── */
@@ -1318,6 +1327,11 @@
 .solfa-sep--ghost {
   color: transparent;
   pointer-events: none;
+  /* `--solfa-lyric-sep-w` (posée par `.solfa-measure--lyrics`, voir plus bas)
+     vaut la moitié de `--solfa-sep-w` : repli sur `--solfa-sep-w` si jamais ce
+     séparateur fantôme se retrouvait rendu hors d'une `.solfa-measure--lyrics`. */
+  flex-basis: var(--solfa-lyric-sep-w, var(--solfa-sep-w));
+  width: var(--solfa-lyric-sep-w, var(--solfa-sep-w));
 }
 
 /* ── Rangée paroles ────────────────────────────────────────────────────── */
@@ -1336,6 +1350,27 @@
 
 .solfa-measure--lyrics {
   align-items: stretch;
+
+  /* Resserre l'écart visuel entre deux mots adjacents (effet de fusion) :
+     le séparateur fantôme (`.solfa-sep--ghost`) réserve, à l'intérieur de
+     chaque `.solfa-beat-group`, une largeur fixe (`--solfa-sep-w`) qui n'est
+     jamais dessinée — c'est ELLE, et seulement elle, qui forme le blanc
+     visible entre le soulignement de deux inputs voisins (`.solfa-beat-group`
+     est `flex:1` : sa largeur propre dépend du nombre de temps de la mesure,
+     pas de ce qu'il contient — réduire cette largeur ne fait donc que
+     redonner à l'input la place qu'occupait le séparateur invisible, sans
+     déplacer la frontière d'aucun `.solfa-beat-group` ni désaligner un mot
+     par rapport à sa note/son temps).
+     Variable dérivée dédiée (`--solfa-lyric-sep-w`), pas une réécriture de
+     `--solfa-sep-w` : une custom property qui se référence elle-même dans sa
+     propre règle (`--solfa-sep-w: calc(var(--solfa-sep-w) * .5)`) est un
+     cycle au sens de la spec CSS (invalid at computed-value time) même si
+     l'intention est de partir de la valeur héritée — testé, ça casse
+     silencieusement (le séparateur retombe en taille de contenu auto,
+     quasi nulle). Un nom distinct qui LIT `--solfa-sep-w` n'a pas ce
+     problème, et suit quand même `--solfa-sep-w` dans tous les contextes où
+     il varie (dense, mobile) puisqu'il le référence dynamiquement. */
+  --solfa-lyric-sep-w: calc(var(--solfa-sep-w) * 0.5);
 }
 
 .solfa-label--lyrics {
