@@ -1634,19 +1634,25 @@
   /* ── Sol-fa ─────────────────────────────────────────────────────────── */
   .solfa-score {
     overflow: visible !important;
-    /* Voir commentaire `.moo-sheet` ci-dessus : c'est la combinaison des deux
-       paddings top qui reproduit la disposition éditeur. */
-    padding: 1rem 0 0.25rem !important;
+    /* Voir commentaire `.moo-sheet` ci-dessus pour le padding-top : c'est la
+       combinaison des deux paddings top qui reproduit la disposition
+       éditeur. Marge gauche/droite ~1.5rem (au lieu de 0) : espace pour
+       l'abréviation de voix (`.solfa-voice-row .solfa-label`, overlay
+       `position:absolute` qui se loge dans ce padding, voir plus bas) sur
+       le premier système, et air visuel cohérent pour tout le reste
+       (en-tête, mesures, paroles) — remplace l'ancien réglage 0 + le correctif
+       ponctuel sur `.solfa-score__header` (superflu maintenant que tout hérite
+       de la même marge). */
+    padding: 1rem 1.5rem 0.25rem !important;
     background: #fff !important;
   }
 
-  /* `.solfa-score` retire volontairement tout padding latéral (voir
-     commentaire ci-dessus) pour que mesures/paroles utilisent toute la
-     largeur de la page. L'en-tête (tonalité/titre/métadonnées) suit cette
-     règle et colle donc aux bords — on lui redonne un peu d'air latéral
-     sans toucher au padding du reste de la partition. */
-  .solfa-score__header {
-    padding: 0 1rem;
+  /* Abréviation de voix : affichée uniquement au premier système à
+     l'impression (convention de gravure chorale — pas répétée à chaque
+     ligne), les systèmes suivants la masquent. `.solfa-system` est le
+     conteneur direct de chaque système dans `.solfa-score__body`. */
+  .solfa-system:not(:first-of-type) .solfa-voice-row .solfa-label {
+    display: none;
   }
 
   .solfa-meta-chip {
