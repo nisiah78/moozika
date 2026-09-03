@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  Fragment,
   useState,
   useCallback,
   useMemo,
@@ -68,6 +69,7 @@ import {
 } from "@/lib/beatAnnotations";
 import { TripletChoiceMenu } from "@/components/TripletChoiceMenu";
 import { TripletBracket } from "@/components/TripletBracket";
+import { WedgeArrow } from "@/components/WedgeArrow";
 import {
   applyTriplet,
   applyTripletToGrid,
@@ -653,6 +655,7 @@ const SolfaSystemBlock = memo(function SolfaSystemBlock({
           {Array.from({ length: N }, (_, mi) => {
             const measureAbs = system.startNumber - 1 + mi;
             const B = system.voices[0]?.measures[mi]?.beats.length ?? 0;
+            const midBeat = Math.floor(B / 2);
             const measureChips = chipsForMeasure(measureModel(measureAbs));
             const pm = voiceMeasure(primaryVoiceName, measureAbs);
             const pvm = voiceModel(primaryVoiceName);
@@ -682,68 +685,100 @@ const SolfaSystemBlock = memo(function SolfaSystemBlock({
                   const exprChips =
                     pm && pvm ? globalChipsForBeat(pm, pvm, measureAbs, bi) : [];
                   return (
-                    <span key={bi} className="solfa-meta-cell">
-                      <span className="solfa-meta-stack">
-                        {bi === 0 &&
-                          measureChips.map((chip) => (
-                            <span key={chip.key} className="solfa-meta-chip solfa-meta-chip--measure">
-                              <span>{chip.label}</span>
-                              <button
-                                type="button"
-                                className="solfa-meta-chip-x"
-                                title="Retirer"
-                                aria-label={`Retirer ${chip.label}`}
-                                disabled={busy}
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  onRemoveChip(measureAbs, chip);
-                                }}
-                              >
-                                ×
-                              </button>
-                            </span>
-                          ))}
-                        {exprChips.map((chip) => (
-                          <span key={chip.key} className="solfa-meta-chip">
-                            <span>{chip.label}</span>
-                            <button
-                              type="button"
-                              className="solfa-meta-chip-x"
-                              title="Retirer"
-                              aria-label={`Retirer ${chip.label}`}
-                              disabled={busy}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                onRemoveAnnotationChip(primaryVoiceName, measureAbs, chip);
-                              }}
-                            >
-                              ×
-                            </button>
-                          </span>
-                        ))}
+                    <Fragment key={bi}>
+                    <span className="solfa-beat-group solfa-beat-group--meta">
+                      <span className="solfa-meta-cell">
+                        <span className="solfa-meta-stack">
+                          {bi === 0 &&
+                            measureChips.map((chip) => (
+                              <span key={chip.key} className="solfa-meta-chip solfa-meta-chip--measure">
+                                <span>{chip.label}</span>
+                                <button
+                                  type="button"
+                                  className="solfa-meta-chip-x"
+                                  title="Retirer"
+                                  aria-label={`Retirer ${chip.label}`}
+                                  disabled={busy}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    onRemoveChip(measureAbs, chip);
+                                  }}
+                                >
+                                  ×
+                                </button>
+                              </span>
+                            ))}
+                          {exprChips.map((chip) => {
+                            const wedgeDirection =
+                              chip.kind === "wedge" &&
+                              (chip.value === "crescendo" || chip.value === "diminuendo")
+                                ? chip.value
+                                : null;
+                            return (
+                              <span key={chip.key} className="solfa-meta-chip-wrap">
+                                <span
+                                  className={`solfa-meta-chip${wedgeDirection ? " solfa-meta-chip--wedge" : ""}`}
+                                >
+                                  {wedgeDirection ? (
+                                    <WedgeArrow direction={wedgeDirection} />
+                                  ) : (
+                                    <span>{chip.label}</span>
+                                  )}
+                                </span>
+                                <button
+                                  type="button"
+                                  className="solfa-meta-chip-x solfa-meta-chip-x--outside"
+                                  title="Retirer"
+                                  aria-label={`Retirer ${chip.label}`}
+                                  disabled={busy}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    onRemoveAnnotationChip(primaryVoiceName, measureAbs, chip);
+                                  }}
+                                >
+                                  ×
+                                </button>
+                              </span>
+                            );
+                          })}
+                        </span>
+                        <button
+                          type="button"
+                          className={`solfa-beat-plus solfa-beat-plus--expr${
+                            exprChips.length > 0 ? " solfa-beat-plus--expr-stacked" : ""
+                          }`}
+                          title="Nuance ou soufflet (toutes les voix)"
+                          disabled={busy}
+                          aria-label={`Nuance mesure ${measureAbs + 1} temps ${bi + 1}`}
+                          onClick={(e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            const r = (e.target as HTMLElement).getBoundingClientRect();
+                            onOpenAnnotation(
+                              primaryVoiceName,
+                              measureAbs,
+                              bi,
+                              r.left + r.width / 2,
+                              r.top - 4,
+                            );
+                          }}
+                        >
+                          +
+                        </button>
                       </span>
-                      <button
-                        type="button"
-                        className="solfa-beat-plus solfa-beat-plus--expr"
-                        title="Nuance ou soufflet (toutes les voix)"
-                        disabled={busy}
-                        aria-label={`Nuance mesure ${measureAbs + 1} temps ${bi + 1}`}
-                        onClick={(e) => {
-                          e.preventDefault();
-                          e.stopPropagation();
-                          const r = (e.target as HTMLElement).getBoundingClientRect();
-                          onOpenAnnotation(
-                            primaryVoiceName,
-                            measureAbs,
-                            bi,
-                            r.left + r.width / 2,
-                            r.top - 4,
-                          );
-                        }}
-                      >
-                        +
-                      </button>
                     </span>
+                    {/* Séparateur SIBLING de .solfa-beat-group (pas nested dedans, voir
+                          commentaire CSS de .solfa-beat-group--meta) : rendu seulement s'il y a
+                          un temps suivant, jamais au dernier — comme .solfa-bar, qui ne compte pas
+                          dans la part flex:1 d'un temps, donc ne rogne la largeur d'aucune
+                          cellule. L'espace auparavant "gaspillé" par le séparateur fantôme du
+                          dernier temps de chaque mesure revient désormais aux autres cellules. */}
+                      {bi < B - 1 && (
+                        <span className="solfa-sep solfa-sep--ghost" aria-hidden>
+                          {bi + 1 === midBeat ? "!" : ":"}
+                        </span>
+                      )}
+                    </Fragment>
                   );
                 })}
               </div>
@@ -791,14 +826,63 @@ const SolfaSystemBlock = memo(function SolfaSystemBlock({
                         );
                         const lastInPair = bi + 1;
                         return (
+                          <Fragment key={bi}>
+                            <span
+                              className="solfa-beat-group solfa-beat-group--triplet solfa-beat-group--triplet-pair"
+                              data-pm={measureAbs}
+                              data-pbf={bi}
+                              data-pbt={bi + 1}
+                            >
+                              <TripletBracket role="pair" />
+                              {renderTripletPlus(
+                                voice.name,
+                                measureAbs,
+                                bi,
+                                tripletRole,
+                                busy,
+                                onTripletPlusClick,
+                              )}
+                              <span className="solfa-beat-row solfa-beat-row--triplet-pair">
+                                <SolfaBeatInput
+                        readOnly={readOnly}
+                                  cellKey={key}
+                                  committedValue={committedPair}
+                                  beatDiv={div}
+                                  tripletSpan={2}
+                                  gridHasError={!!beatErrors[key]}
+                                  busy={busy}
+                                  voiceName={voice.name}
+                                  measureAbs={measureAbs}
+                                  beatIndex={bi}
+                                  onDraft={onBeatDraft}
+                                  onCommit={onBeatCommit}
+                                  onSpaceShift={onSpaceShift}
+                                  onBackspacePull={onBackspacePull}
+                                  onDeletePull={onDeletePull}
+                                  onNavigate={onNavigate}
+                                />
+                              </span>
+                            </span>
+                            {/* Séparateur SIBLING de .solfa-beat-group (comme .solfa-bar) : voir
+                                commentaire équivalent sur le cas normal ci-dessous. */}
+                            {lastInPair < B - 1 && (
+                              <span className="solfa-sep">
+                                {beatSepLabel(lastInPair, midBeat)}
+                              </span>
+                            )}
+                          </Fragment>
+                        );
+                      }
+
+                      return (
+                        <Fragment key={bi}>
                           <span
-                            key={bi}
-                            className="solfa-beat-group solfa-beat-group--triplet solfa-beat-group--triplet-pair"
+                            className={`solfa-beat-group${tripletRole ? " solfa-beat-group--triplet" : ""}`}
                             data-pm={measureAbs}
                             data-pbf={bi}
-                            data-pbt={bi + 1}
+                            data-pbt={bi}
                           >
-                            <TripletBracket role="pair" />
+                            {tripletRole === "single" && <TripletBracket role="single" />}
                             {renderTripletPlus(
                               voice.name,
                               measureAbs,
@@ -807,13 +891,13 @@ const SolfaSystemBlock = memo(function SolfaSystemBlock({
                               busy,
                               onTripletPlusClick,
                             )}
-                            <span className="solfa-beat-row solfa-beat-row--triplet-pair">
+                            <span className="solfa-beat-row">
                               <SolfaBeatInput
                         readOnly={readOnly}
                                 cellKey={key}
-                                committedValue={committedPair}
+                                committedValue={committed}
                                 beatDiv={div}
-                                tripletSpan={2}
+                                tripletSpan={tripletRole === "single" ? 1 : null}
                                 gridHasError={!!beatErrors[key]}
                                 busy={busy}
                                 voiceName={voice.name}
@@ -826,57 +910,22 @@ const SolfaSystemBlock = memo(function SolfaSystemBlock({
                                 onDeletePull={onDeletePull}
                                 onNavigate={onNavigate}
                               />
-                              {lastInPair < B - 1 && (
-                                <span className="solfa-sep">
-                                  {beatSepLabel(lastInPair, midBeat)}
-                                </span>
-                              )}
                             </span>
                           </span>
-                        );
-                      }
-
-                      return (
-                        <span
-                          key={bi}
-                          className={`solfa-beat-group${tripletRole ? " solfa-beat-group--triplet" : ""}`}
-                          data-pm={measureAbs}
-                          data-pbf={bi}
-                          data-pbt={bi}
-                        >
-                          {tripletRole === "single" && <TripletBracket role="single" />}
-                          {renderTripletPlus(
-                            voice.name,
-                            measureAbs,
-                            bi,
-                            tripletRole,
-                            busy,
-                            onTripletPlusClick,
+                          {/* Séparateur SIBLING de .solfa-beat-group (comme .solfa-bar) : pas
+                              nested dedans, donc jamais prélevé sur la part flex:1 d'un temps —
+                              rendu seulement s'il y a un temps suivant, jamais au dernier de la
+                              mesure (la barre `|` suivante en tient lieu de frontière visuelle).
+                              Sans ça, le dernier .solfa-beat-group de chaque mesure recevait toute
+                              sa part flex:1 pour lui seul (ou, avec un séparateur fantôme
+                              systématique, gaspillait cette largeur sans la redistribuer) — les
+                              deux cassaient la mesure "chaque cellule identique en largeur au
+                              sein d'une mesure" (et par ricochet l'alignement avec la rangée
+                              paroles, qui applique le même principe). */}
+                          {bi < B - 1 && (
+                            <span className="solfa-sep">{beatSepLabel(bi, midBeat)}</span>
                           )}
-                          <span className="solfa-beat-row">
-                            <SolfaBeatInput
-                        readOnly={readOnly}
-                              cellKey={key}
-                              committedValue={committed}
-                              beatDiv={div}
-                              tripletSpan={tripletRole === "single" ? 1 : null}
-                              gridHasError={!!beatErrors[key]}
-                              busy={busy}
-                              voiceName={voice.name}
-                              measureAbs={measureAbs}
-                              beatIndex={bi}
-                              onDraft={onBeatDraft}
-                              onCommit={onBeatCommit}
-                              onSpaceShift={onSpaceShift}
-                              onBackspacePull={onBackspacePull}
-                              onDeletePull={onDeletePull}
-                              onNavigate={onNavigate}
-                            />
-                            {bi < B - 1 && (
-                              <span className="solfa-sep">{beatSepLabel(bi, midBeat)}</span>
-                            )}
-                          </span>
-                        </span>
+                        </Fragment>
                       );
                     })}
                   </div>
@@ -963,23 +1012,34 @@ const SolfaSystemBlock = memo(function SolfaSystemBlock({
                 <div key={mi} className="solfa-measure solfa-measure--lyrics">
                   <span className="solfa-bar solfa-bar--ghost">|</span>
                   {Array.from({ length: B }, (_, bi) => (
-                    <span key={bi} className="solfa-beat-group">
-                      <input
-                        className="solfa-lyric-input"
-                        readOnly={readOnly}
-                        tabIndex={readOnly ? -1 : undefined}
-                        value={lineLyrics[`${measureAbs}-${bi}`] ?? ""}
-                        onChange={(e) =>
-                          onLyricChange(li, `${measureAbs}-${bi}`, e.target.value)
-                        }
-                        aria-label={`Paroles couplet ${li + 1} mesure ${measureAbs + 1} temps ${bi + 1}`}
-                      />
+                    <Fragment key={bi}>
+                      <span className="solfa-beat-group">
+                        <input
+                          className="solfa-lyric-input"
+                          readOnly={readOnly}
+                          tabIndex={readOnly ? -1 : undefined}
+                          value={lineLyrics[`${measureAbs}-${bi}`] ?? ""}
+                          onChange={(e) =>
+                            onLyricChange(li, `${measureAbs}-${bi}`, e.target.value)
+                          }
+                          aria-label={`Paroles couplet ${li + 1} mesure ${measureAbs + 1} temps ${bi + 1}`}
+                        />
+                      </span>
+                      {/* Séparateur SIBLING de .solfa-beat-group (comme .solfa-bar) : pas nested
+                          dedans, donc jamais prélevé sur la part flex:1 d'un .solfa-lyric-input —
+                          rendu seulement s'il y a un temps suivant, jamais au dernier. Sans ça, le
+                          dernier .solfa-lyric-input de chaque mesure était soit plus large que les
+                          autres (avant le séparateur fantôme), soit correctement aligné mais avec
+                          une largeur de séparateur "gaspillée" (avec le séparateur fantôme
+                          systématique) — les deux désynchronisaient potentiellement la rangée
+                          paroles de la rangée de notes si l'une des deux rangées changeait sans
+                          l'autre. */}
                       {bi < B - 1 && (
                         <span className="solfa-sep solfa-sep--ghost" aria-hidden>
                           {bi + 1 === midBeat ? "!" : ":"}
                         </span>
                       )}
-                    </span>
+                    </Fragment>
                   ))}
                 </div>
               );

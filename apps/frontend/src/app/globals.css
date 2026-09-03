@@ -678,11 +678,23 @@
   margin-bottom: 0.1rem;
 }
 
-.solfa-meta-row .solfa-label {
-  min-height: 1.2rem;
+.solfa-meta-row .solfa-measure {
+  align-items: flex-end;
 }
 
-.solfa-meta-row .solfa-measure {
+/* Le séparateur fantôme (`.solfa-sep--ghost`) est un SIBLING de
+   `.solfa-beat-group--meta` au niveau de `.solfa-measure` (comme `.solfa-bar`
+   pour les barres de mesure) — pas nested dedans — pour que sa largeur ne
+   soit jamais prélevée sur la part flex:1 d'une cellule de nuance : chaque
+   `.solfa-beat-group--meta` a donc une largeur identique à l'input de note
+   en dessous, y compris au dernier temps de la mesure (pas de séparateur
+   suivant, exactement comme la barre `|` de la mesure suivante). `flex-end`
+   (et non `baseline`, valeur par défaut) : un seul enfant en flux
+   (`.solfa-meta-cell` — le bouton `+` est en `position:absolute`), donc sans
+   effet visible tant qu'un futur enfant ne recrée pas le piège de baseline
+   déjà rencontré sur la rangée paroles (`.solfa-measure--lyrics
+   .solfa-beat-group`). */
+.solfa-meta-row .solfa-beat-group {
   align-items: flex-end;
 }
 
@@ -737,13 +749,85 @@
 
 .solfa-meta-chip:not(.solfa-meta-chip--measure) {
   font-style: italic;
+  /* +2.5px de chaque côté par rapport au padding horizontal de base
+     (0.22rem), demandé spécifiquement pour les nuances/soufflets — pas pour
+     les chips de directive de mesure (`--measure`), qui gardent 0.22rem. */
+  padding-left: 1rem;
+  padding-right: 1rem;
+}
+
+/* Crescendo/decrescendo : boîte à largeur fixe, sans padding — le soufflet
+   (`WedgeArrow`, deux traits) la remplit lui-même. Un premier essai étirait
+   le glyphe texte ⟨/⟩ via `transform: scaleX()` : illisible (le caractère se
+   déforme en courbe, pas en pointe droite). Propriétés volontairement hors
+   `padding`/`border`/`background`/`font-size` : ce sont les seules que le
+   bloc `@media print` neutralise avec `!important` sur `.solfa-meta-chip`,
+   donc `width` reste identique à l'écran et à l'export PDF. */
+.solfa-meta-chip.solfa-meta-chip--wedge {
+  width: 1.9rem;
+  padding-left: 0;
+  padding-right: 0;
+  /* Filet de sécurité : les traits sont dimensionnés pour tenir exactement
+     dans la boîte (voir angle ci-dessous), mais l'épaisseur du trait
+     (border-top) dépasse le calcul géométrique d'une fraction de pixel. */
+  overflow: hidden;
+}
+
+/* Deux traits qui pivotent depuis un coin de la boîte pour se rejoindre en
+   pointe. PIÈGE (cause du débordement corrigé ici) : `rotate()` tourne un
+   trait de longueur = largeur de la boîte (1.9rem) — un angle choisi sans
+   tenir compte du ratio largeur/hauteur de la boîte fait déborder le trait
+   verticalement bien avant d'atteindre le bord droit (16deg sur une boîte
+   1.9rem × 0.55rem faisait déborder le trait de ~3,5px au-dessus/dessous).
+   Angle recalculé pour cette boîte précise : hauteur 0.6rem (demi-hauteur
+   0.3rem) / largeur 1.9rem → asin(0.3/1.9) ≈ 9,1°, on prend 8deg pour
+   garder une marge. Si `--wedge-w`/hauteur changent, recalculer l'angle. */
+.solfa-wedge-arrow {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 0.6rem;
+}
+
+.solfa-wedge-arrow__line {
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 100%;
+  border-top: 1.4px solid currentColor;
+  transform-origin: left center;
+}
+
+/* Crescendo ⟨ : pointe à gauche, ouvert à droite. */
+.solfa-wedge-arrow--crescendo .solfa-wedge-arrow__line--top {
+  transform: rotate(-8deg);
+}
+
+.solfa-wedge-arrow--crescendo .solfa-wedge-arrow__line--bottom {
+  transform: rotate(8deg);
+}
+
+/* Decrescendo ⟩ : ouvert à gauche, pointe à droite (miroir du crescendo). */
+.solfa-wedge-arrow--diminuendo .solfa-wedge-arrow__line--top,
+.solfa-wedge-arrow--diminuendo .solfa-wedge-arrow__line--bottom {
+  left: auto;
+  right: 0;
+  transform-origin: right center;
+}
+
+.solfa-wedge-arrow--diminuendo .solfa-wedge-arrow__line--top {
+  transform: rotate(8deg);
+}
+
+.solfa-wedge-arrow--diminuendo .solfa-wedge-arrow__line--bottom {
+  transform: rotate(-8deg);
 }
 
 .solfa-meta-chip-x {
   border: none;
   background: transparent;
   color: var(--solfa-muted);
-  font-size: 0.65rem;
+  font-size: 1rem;
   line-height: 1;
   padding: 0;
   cursor: pointer;
@@ -753,12 +837,39 @@
   color: var(--err);
 }
 
+/* Nuance/soufflet : le × de retrait sort du pavé bordé (contrairement aux
+   chips de directive de mesure `--measure`, où il reste dans le pavé) — un
+   × par dynamique, juste à droite de sa pastille, pas un × unique partagé
+   (plusieurs dynamiques, ex. soufflet + nuance, peuvent coexister sur le
+   même temps, voir `globalChipsForBeat`). */
+.solfa-meta-chip-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.12rem;
+  max-width: 100%;
+}
+
+.solfa-meta-chip-x--outside {
+  flex: 0 0 auto;
+}
+
 .solfa-beat-plus--expr {
   position: absolute;
   top: 0;
   left: 50%;
   transform: translateX(-50%);
   opacity: 0;
+}
+
+/* Temps portant déjà une nuance : le bouton `+` (visible seulement au survol)
+   se plaquerait sinon en `top:0`, exactement sur le haut du chip existant
+   (la pile `.solfa-meta-stack` grandit vers le haut depuis le bas de la
+   cellule, donc `top:0` == haut du chip dès qu'il y en a un). On le remonte
+   au-dessus de toute la pile plutôt que dedans. */
+.solfa-beat-plus--expr-stacked {
+  top: auto;
+  bottom: 100%;
+  margin-bottom: 0.06rem;
 }
 
 .solfa-meta-row:hover .solfa-beat-plus--expr,
@@ -1356,12 +1467,22 @@
 .solfa-sep--ghost {
   color: transparent;
   pointer-events: none;
-  /* `--solfa-lyric-sep-w` (posée par `.solfa-measure--lyrics`, voir plus bas)
-     vaut la moitié de `--solfa-sep-w` : repli sur `--solfa-sep-w` si jamais ce
-     séparateur fantôme se retrouvait rendu hors d'une `.solfa-measure--lyrics`. */
-  flex-basis: var(--solfa-lyric-sep-w, var(--solfa-sep-w));
-  width: var(--solfa-lyric-sep-w, var(--solfa-sep-w));
 }
+
+/* Historique : `.solfa-sep--ghost` avait une largeur réduite de moitié
+   (`--solfa-lyric-sep-w`) sur la rangée paroles, pour resserrer l'écart
+   visuel entre deux mots (effet de fusion). Retiré : depuis que les
+   séparateurs sont des SIBLINGS de `.solfa-beat-group` (pas nested dedans,
+   voir `.solfa-beat-group--meta`/`.solfa-beat-row` plus haut) pour permettre
+   la redistribution de la largeur du dernier temps de chaque mesure, la
+   largeur d'un séparateur est prélevée sur le total de LA RANGÉE, pas sur
+   celle d'une cellule isolée — un séparateur plus étroit sur la rangée
+   paroles donnait donc des `.solfa-beat-group` plus larges là que sur la
+   rangée de notes, désalignant les deux rangées cellule par cellule. Toutes
+   les rangées utilisent maintenant `--solfa-sep-w` uniformément ; l'effet de
+   fusion des paroles est perdu (dette assumée, à reprendre si demandé —
+   nécessiterait un budget de séparateur identique entre rangées malgré une
+   largeur *visible* différente, pas un simple `width` réduit). */
 
 /* ── Rangée paroles ────────────────────────────────────────────────────── */
 
@@ -1379,27 +1500,6 @@
 
 .solfa-measure--lyrics {
   align-items: stretch;
-
-  /* Resserre l'écart visuel entre deux mots adjacents (effet de fusion) :
-     le séparateur fantôme (`.solfa-sep--ghost`) réserve, à l'intérieur de
-     chaque `.solfa-beat-group`, une largeur fixe (`--solfa-sep-w`) qui n'est
-     jamais dessinée — c'est ELLE, et seulement elle, qui forme le blanc
-     visible entre le soulignement de deux inputs voisins (`.solfa-beat-group`
-     est `flex:1` : sa largeur propre dépend du nombre de temps de la mesure,
-     pas de ce qu'il contient — réduire cette largeur ne fait donc que
-     redonner à l'input la place qu'occupait le séparateur invisible, sans
-     déplacer la frontière d'aucun `.solfa-beat-group` ni désaligner un mot
-     par rapport à sa note/son temps).
-     Variable dérivée dédiée (`--solfa-lyric-sep-w`), pas une réécriture de
-     `--solfa-sep-w` : une custom property qui se référence elle-même dans sa
-     propre règle (`--solfa-sep-w: calc(var(--solfa-sep-w) * .5)`) est un
-     cycle au sens de la spec CSS (invalid at computed-value time) même si
-     l'intention est de partir de la valeur héritée — testé, ça casse
-     silencieusement (le séparateur retombe en taille de contenu auto,
-     quasi nulle). Un nom distinct qui LIT `--solfa-sep-w` n'a pas ce
-     problème, et suit quand même `--solfa-sep-w` dans tous les contextes où
-     il varie (dense, mobile) puisqu'il le référence dynamiquement. */
-  --solfa-lyric-sep-w: calc(var(--solfa-sep-w) * 0.5);
 }
 
 .solfa-label--lyrics {
