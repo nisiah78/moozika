@@ -15,6 +15,7 @@ import type { Measure as ModelMeasure, ScoreResult, TripletMark, VoiceModel } fr
 import { TempoControl } from "@/components/TempoControl";
 import { IconTrash } from "@/components/icons";
 import { buildSolfaMarkdown } from "@/lib/solfaMarkdown";
+import { normalizeBeatLyricsCouplets } from "@/lib/lyricsCouplets";
 import {
   beatScheduleForScore,
   buildSolfaSystems,
@@ -356,24 +357,29 @@ type LyricsState = Record<string, string>;
 type LyricsChange = (lineIndex: number, key: string, value: string) => void;
 
 /**
- * Écrit le 1er couplet (seul représentable par `Measure.beatLyrics`, cf.
- * packages/shared-contracts et `types.ts`) dans le modèle de la voix 0 avant
- * `flush()`/enregistrement — sinon les paroles tapées dans l'UI ne vivent
- * que dans l'état local de `SolfaScore` et disparaissent au save/reload.
- * Les couplets suivants ne sont pas encore persistables (pas de champ pour
- * plusieurs lignes côté modèle) : voir la proposition à ce sujet.
+ * Écrit TOUS les couplets (`lyricsLines`) dans le modèle de la voix 0 avant
+ * `flush()`/enregistrement — sinon les paroles tapées dans l'UI ne vivent que
+ * dans l'état local de `SolfaScore` et disparaissent au save/reload.
+ * `Measure.beatLyrics` est imbriqué `[couplet][temps]` (voir `types.ts` et
+ * `app/solfa/model.py`) : un couplet vide (aucun mot) est représenté par une
+ * ligne de `null`, sauf en fin de liste où les couplets vides sont retirés
+ * pour ne pas grossir le modèle pour rien.
  */
-function withFirstLyricsLineApplied(score: ScoreResult, line: LyricsState): ScoreResult {
+function withLyricsLinesApplied(score: ScoreResult, lines: LyricsState[]): ScoreResult {
   const voice0 = score.voices[0];
   if (!voice0) return score;
   const schedule = beatScheduleForModel(voice0.model, voice0.model.measures.length);
-  const measures = voice0.model.measures.map((measure, mi) => ({
-    ...measure,
-    beatLyrics: Array.from(
-      { length: schedule[mi] ?? 0 },
-      (_, bi) => line[`${mi}-${bi}`]?.trim() || null,
-    ),
-  }));
+  const measures = voice0.model.measures.map((measure, mi) => {
+    const beatCount = schedule[mi] ?? 0;
+    const couplets = lines.map((line) =>
+      Array.from({ length: beatCount }, (_, bi) => line[`${mi}-${bi}`]?.trim() || null),
+    );
+    let lastNonEmpty = -1;
+    couplets.forEach((couplet, ci) => {
+      if (couplet.some((word) => word !== null)) lastNonEmpty = ci;
+    });
+    return { ...measure, beatLyrics: couplets.slice(0, lastNonEmpty + 1) };
+  });
   return {
     ...score,
     voices: [
@@ -1278,18 +1284,30 @@ export const SolfaScore = forwardRef<SolfaScoreHandle, SolfaScoreProps>(
     beatDraftsRef.current = {};
     cellOverridesRef.current = {};
     setCellOverrides({});
-    // Paroles reconnues à l'import (OMR sol-fa PDF ou saisie) : préremplit la
-    // ligne éditable au lieu de la laisser vide (cf. Measure.beatLyrics côté
-    // omr-service). Une seule ligne partagée pour tout le système, cf. la
-    // convention déjà utilisée par la clé `${measureAbs}-${beatIndex}`.
-    const seededLyrics: LyricsState = {};
+    // Paroles reconnues à l'import (OMR sol-fa PDF ou saisie) ou déjà
+    // enregistrées : préremplit TOUS les couplets au lieu de laisser les
+    // suivants vides. `normalizeBeatLyricsCouplets` absorbe l'ancien format
+    // plat à un seul couplet (scores en base non encore ré-enregistrés depuis
+    // ce correctif) comme le nouveau format imbriqué. Une ligne partagée pour
+    // tout le système par couplet, cf. la convention déjà utilisée par la clé
+    // `${measureAbs}-${beatIndex}`.
+    const seededLines: LyricsState[] = [];
     (result.voices[0]?.model.measures ?? []).forEach((measure, mi) => {
-      measure.beatLyrics?.forEach((word, bi) => {
-        if (word) seededLyrics[`${mi}-${bi}`] = word;
+      normalizeBeatLyricsCouplets(measure.beatLyrics).forEach((couplet, li) => {
+        couplet.forEach((word, bi) => {
+          if (word) {
+            seededLines[li] = seededLines[li] ?? {};
+            seededLines[li][`${mi}-${bi}`] = word;
+          }
+        });
       });
     });
-    setLyricsLines([seededLyrics]);
-    lyricsLinesRef.current = [seededLyrics];
+    for (let li = 0; li < seededLines.length; li += 1) {
+      seededLines[li] = seededLines[li] ?? {};
+    }
+    const initialLines = seededLines.length > 0 ? seededLines : [{}];
+    setLyricsLines(initialLines);
+    lyricsLinesRef.current = initialLines;
     setError(
       anyError
         ? "Certains temps sont incomplets ou trop longs (surlignés en rouge)."
@@ -1762,9 +1780,9 @@ export const SolfaScore = forwardRef<SolfaScoreHandle, SolfaScoreProps>(
 
       await publishParsed(grids);
     });
-    const withLyrics = withFirstLyricsLineApplied(
+    const withLyrics = withLyricsLinesApplied(
       latestResultRef.current,
-      lyricsLinesRef.current[0] ?? {},
+      lyricsLinesRef.current,
     );
     latestResultRef.current = withLyrics;
     return withLyrics;

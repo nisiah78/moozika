@@ -46,7 +46,14 @@ class NoteEl:
     pitch: Optional[Pitch] = None
     tie_start: bool = False
     tie_stop: bool = False
-    lyric: Optional[str] = None   # syllabe/mot de parole sur cette note
+    lyric: Optional[str] = None   # syllabe/mot de parole sur cette note (couplet unique,
+    # legacy — lu par `from_musicxml` (une portée n'a qu'un `<lyric>` par note pour l'instant)
+    lyrics: List[Optional[str]] = field(default_factory=list)
+    """Paroles multi-couplets sur cette note : `lyrics[i]` = texte du couplet i (0-based),
+    None si ce couplet n'a rien sur cette note. Rempli par
+    `parser._attach_lyrics_to_notes` depuis `Measure.beat_lyrics` ; consommé par
+    `musicxml._append_note` pour émettre un `<lyric number="i+1">` par couplet.
+    Prioritaire sur `lyric` (legacy, couplet unique) quand non vide."""
     # --- détail expressif (optionnel, lu du MusicXML ; ne change pas la hauteur)
     articulations: List[str] = field(default_factory=list)  # staccato, accent...
     ornaments: List[str] = field(default_factory=list)      # trill, mordent, turn
@@ -74,6 +81,8 @@ class NoteEl:
         }
         if self.lyric is not None:
             d["lyric"] = self.lyric
+        if self.lyrics:
+            d["lyrics"] = list(self.lyrics)
         if self.articulations:
             d["articulations"] = self.articulations
         if self.ornaments:
@@ -112,6 +121,7 @@ class NoteEl:
             tie_start=bool(d.get("tieStart", False)),
             tie_stop=bool(d.get("tieStop", False)),
             lyric=d.get("lyric"),
+            lyrics=list(d.get("lyrics") or []),
             articulations=list(d.get("articulations") or []),
             ornaments=list(d.get("ornaments") or []),
             slur=d.get("slur"),
@@ -164,14 +174,39 @@ class Harmony:
         return d
 
 
+def _normalize_beat_lyrics(raw) -> List[List[Optional[str]]]:
+    """Lit `beatLyrics` sous les DEUX formats JSON possibles et renvoie
+    toujours `[couplet][temps]` (voir `Measure.beat_lyrics`).
+
+    - nouveau format (imbriqué) : ``[["c1t0", ...], ["c2t0", ...]]`` — chaque
+      élément de tête est déjà une liste, on la reprend telle quelle.
+    - ancien format (plat, un seul couplet) : ``["mot0", null, "mot1"]`` —
+      élevé au rang de couplet 0 unique : ``[["mot0", null, "mot1"]]``.
+    """
+    items = list(raw or [])
+    if not items:
+        return []
+    if isinstance(items[0], list):
+        return [list(couplet) for couplet in items if isinstance(couplet, list)]
+    return [items]
+
+
 @dataclass
 class Measure:
     number: int
     notes: List[NoteEl] = field(default_factory=list)
-    beat_lyrics: List[Optional[str]] = field(default_factory=list)
-    """Paroles par temps (index = numéro de temps dans la mesure, 0-based).
-    None = pas de texte pour ce temps. Stockées à ce niveau pour le frontend ;
-    la note portant la parole est la première note non-silence de chaque temps."""
+    beat_lyrics: List[List[Optional[str]]] = field(default_factory=list)
+    """Paroles par COUPLET puis par temps : `beat_lyrics[couplet][temps]`
+    (couplet et temps 0-based). None = pas de texte pour ce temps sur ce
+    couplet. Stockées à ce niveau pour le frontend (grille d'édition) ; la
+    note portant chaque parole est la première note non-silence du temps
+    correspondant (voir `parser._attach_lyrics_to_notes`, qui recopie tous
+    les couplets sur `NoteEl.lyrics`).
+
+    Format JSON (`to_dict`) toujours imbriqué : `[["c1 t0", "c1 t1"], ["c2
+    t0", null]]`. `from_dict` accepte en LECTURE l'ancien format plat à un
+    seul couplet (`["mot0", "mot1", ...]`, sans couplet 0) pour les scores
+    déjà en base — rétrocompatibilité, jamais réémis."""
     directions: List[Direction] = field(default_factory=list)
     harmonies: List[Harmony] = field(default_factory=list)
     implicit: bool = False        # mesure de levée (anacrouse) / incomplète
@@ -191,7 +226,7 @@ class Measure:
     def to_dict(self) -> dict:
         d: dict = {"number": self.number, "notes": [n.to_dict() for n in self.notes]}
         if self.beat_lyrics:
-            d["beatLyrics"] = self.beat_lyrics
+            d["beatLyrics"] = [list(couplet) for couplet in self.beat_lyrics]
         if self.directions:
             d["directions"] = [x.to_dict() for x in self.directions]
         if self.harmonies:
@@ -247,7 +282,7 @@ class Measure:
         return cls(
             number=int(d.get("number", 1)),
             notes=[NoteEl.from_dict(n) for n in notes_raw if isinstance(n, dict)],
-            beat_lyrics=list(d.get("beatLyrics") or []),
+            beat_lyrics=_normalize_beat_lyrics(d.get("beatLyrics")),
             directions=directions,
             harmonies=harmonies,
             implicit=bool(d.get("implicit", False)),

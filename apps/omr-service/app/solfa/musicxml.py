@@ -156,9 +156,18 @@ def _append_note(measure_el: ET.Element, note: NoteEl) -> None:
         if note.fermata:
             _sub(notations, "fermata")
 
-    # Paroles (lyric).
-    if note.lyric is not None:
-        lyric_el = _sub(note_el, "lyric")
+    # Paroles (lyric) : un <lyric number="N"> par couplet (N = 1-based, convention
+    # MusicXML standard). `note.lyrics` (multi-couplet) est prioritaire ; `note.lyric`
+    # (legacy, couplet unique — chemin `from_musicxml` staff) sert de repli.
+    if note.lyrics:
+        for i, text in enumerate(note.lyrics):
+            if not text:
+                continue
+            lyric_el = ET.SubElement(note_el, "lyric", {"number": str(i + 1)})
+            _sub(lyric_el, "syllabic", "single")
+            _sub(lyric_el, "text", text)
+    elif note.lyric is not None:
+        lyric_el = ET.SubElement(note_el, "lyric", {"number": "1"})
         _sub(lyric_el, "syllabic", "single")
         _sub(lyric_el, "text", note.lyric)
 
