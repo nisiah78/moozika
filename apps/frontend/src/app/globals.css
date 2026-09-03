@@ -1577,6 +1577,15 @@
     background: #fff !important;
   }
 
+  /* `.solfa-score` retire volontairement tout padding latéral (voir
+     commentaire ci-dessus) pour que mesures/paroles utilisent toute la
+     largeur de la page. L'en-tête (tonalité/titre/métadonnées) suit cette
+     règle et colle donc aux bords — on lui redonne un peu d'air latéral
+     sans toucher au padding du reste de la partition. */
+  .solfa-score__header {
+    padding: 0 1rem;
+  }
+
   .solfa-meta-chip {
     border: none !important;
     background: transparent !important;
