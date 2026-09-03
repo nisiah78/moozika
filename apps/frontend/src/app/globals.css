@@ -1238,8 +1238,17 @@
   color: var(--err);
 }
 
+/* `align-items: baseline` casserait l'alignement : le séparateur fantôme
+   (`.solfa-sep--ghost`, texte ":"/"!" en `--solfa-font-size`/`--solfa-line-h`)
+   n'existe que pour les temps qui ne sont PAS les derniers d'une mesure — le
+   dernier temps n'a donc qu'un seul enfant (l'input). La baseline calculée par
+   flexbox dépend du nombre/des métriques des enfants du groupe : avec ou sans
+   ce séparateur (dont la police diffère de celle de l'input), la baseline
+   résultante change, ce qui décale verticalement le soulignement de l'input
+   d'un mot à l'autre selon sa position dans la mesure. `flex-end` ignore les
+   métriques de police : tous les inputs se calent sur le même bord bas. */
 .solfa-measure--lyrics .solfa-beat-group {
-  align-items: baseline;
+  align-items: flex-end;
 }
 
 /* ── Groupe temps : note + séparateur ─────────────────────────────────── */
@@ -1334,6 +1343,15 @@
   padding-bottom: 1.5rem; /* espace pour les paroles entre systèmes */
 }
 
+/* `.solfa-row-content` (partagé avec les rangées de voix) impose par défaut
+   `align-items: baseline` — hérité de la règle générique plus haut dans le
+   fichier. Non recouvert ici, il resterait le seul maillon de la chaîne
+   paroles à ne pas s'étirer, incohérent avec le `stretch` posé sur
+   `.solfa-lyrics-row` et `.solfa-measure--lyrics` juste à côté. */
+.solfa-lyrics-row .solfa-row-content {
+  align-items: stretch;
+}
+
 .solfa-measure--lyrics {
   align-items: stretch;
 }
@@ -1402,7 +1420,13 @@
   flex: 1;
   min-width: 0;
   width: 0;                 /* le flex s'en charge */
-  padding: 0.1rem 0.15rem;
+  /* Padding horizontal aligné sur `.solfa-note-input` (0.1rem) : l'ancien
+     0.15rem ajoutait un espace mort supplémentaire de chaque côté du mot,
+     qui s'ajoutait au séparateur fantôme déjà réservé entre deux temps
+     (`--solfa-sep-w`, partagé avec la grille de notes — on n'y touche pas,
+     sous peine de désaligner les paroles par rapport à leur temps/note). Le
+     resserrer donne l'effet de continuité demandé sans casser cet alignement. */
+  padding: 0.1rem 0.1rem;
   font-family: inherit;
   font-size: 0.78rem;
   line-height: 1.4;
