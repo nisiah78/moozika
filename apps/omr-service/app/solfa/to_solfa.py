@@ -308,12 +308,15 @@ def _measure_to_text(
 # ---------------------------------------------------------------------------
 
 def _measure_lyric_text(measure: Measure) -> str:
-    """Ligne de paroles d'UNE mesure, même découpage en temps que sa notation
-    (``Measure.beat_lyrics``, rempli par ``parser._attach_lyrics_to_notes`` côté
-    saisie texte/PDF sol-fa). Vide si la mesure n'en porte pas."""
+    """Ligne de paroles d'UNE mesure (1er couplet uniquement), même découpage
+    en temps que sa notation (``Measure.beat_lyrics[0]``, rempli par
+    ``parser._attach_lyrics_to_notes`` côté saisie texte/PDF sol-fa). Vide si
+    la mesure n'en porte pas. ``to_solfa`` reste un artefact texte à UNE seule
+    ligne de paroles ; les couplets suivants ne sont pas projetés ici (le
+    frontend les gère indépendamment via `lyricsLines`, voir SolfaScore.tsx)."""
     if not measure.beat_lyrics:
         return ""
-    return " : ".join(w or "" for w in measure.beat_lyrics)
+    return " : ".join(w or "" for w in measure.beat_lyrics[0])
 
 
 def _measure_directive_prefix(measure: Measure) -> str:

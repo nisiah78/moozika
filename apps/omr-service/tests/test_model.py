@@ -47,5 +47,48 @@ class TestModelSerialization(unittest.TestCase):
         self.assertEqual(d["dohOctave"], 3)
 
 
+class TestMultiCoupletLyrics(unittest.TestCase):
+    """Persistance de plusieurs couplets (Measure.beat_lyrics) : le round-trip
+    to_dict/from_dict doit conserver TOUS les couplets, et from_dict doit
+    rester lisible sur l'ancien format plat (un seul couplet) déjà en base."""
+
+    def test_round_trip_preserves_every_couplet(self):
+        measure = Measure(
+            1,
+            beat_lyrics=[["A", None, "C", "D"], ["a", "b", None, "d"]],
+        )
+        restored = Measure.from_dict(measure.to_dict())
+        self.assertEqual(
+            restored.beat_lyrics, [["A", None, "C", "D"], ["a", "b", None, "d"]]
+        )
+
+    def test_to_dict_emits_nested_format(self):
+        measure = Measure(1, beat_lyrics=[["A", "B"], ["a", "b"]])
+        d = measure.to_dict()
+        self.assertEqual(d["beatLyrics"], [["A", "B"], ["a", "b"]])
+
+    def test_from_dict_reads_legacy_flat_format_as_single_couplet(self):
+        """Score déjà en base AVANT ce correctif : beatLyrics est une liste
+        plate str|None, pas une liste de couplets."""
+        old = {"number": 1, "notes": [], "beatLyrics": ["mot0", None, "mot1"]}
+        restored = Measure.from_dict(old)
+        self.assertEqual(restored.beat_lyrics, [["mot0", None, "mot1"]])
+
+    def test_no_lyrics_stays_empty(self):
+        restored = Measure.from_dict({"number": 1, "notes": []})
+        self.assertEqual(restored.beat_lyrics, [])
+        self.assertNotIn("beatLyrics", Measure(1).to_dict())
+
+    def test_note_lyrics_round_trip(self):
+        """NoteEl.lyrics (multi-couplet, consommé par musicxml._append_note)
+        survit à to_dict/from_dict, index par index (None inclus)."""
+        note = NoteEl(
+            False, 4, "quarter", 0, Pitch("C", 0, 4, "d"),
+            lyrics=["A", None, "C"],
+        )
+        restored = NoteEl.from_dict(note.to_dict())
+        self.assertEqual(restored.lyrics, ["A", None, "C"])
+
+
 if __name__ == "__main__":
     unittest.main()

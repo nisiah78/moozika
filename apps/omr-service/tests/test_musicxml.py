@@ -1,7 +1,7 @@
 import unittest
 import xml.etree.ElementTree as ET
 
-from app.solfa.parser import parse_solfa
+from app.solfa.parser import parse_solfa, _attach_lyrics_to_notes
 from app.solfa.musicxml import to_musicxml
 
 
@@ -71,6 +71,42 @@ class TestMusicXml(unittest.TestCase):
         tie_types = [t.get("type") for t in root.iter("tie")]
         self.assertIn("start", tie_types)
         self.assertIn("stop", tie_types)
+
+
+class TestMultiCoupletLyricsXml(unittest.TestCase):
+    """Un <lyric number="N"> par couplet et par note (au lieu d'un seul
+    <lyric> sans numéro) — voir la persistance multi-couplet côté modèle."""
+
+    def test_single_lyrics_param_emits_number_one(self):
+        # Chemin legacy `lyrics=` (texte, un seul couplet) : toujours number="1".
+        root = _root("d : r : m : f", tonic="C", lyrics="Do : Ré : Mi : Fa")
+        lyrics = root.findall(".//note/lyric")
+        self.assertEqual(len(lyrics), 4)
+        for lyric_el in lyrics:
+            self.assertEqual(lyric_el.get("number"), "1")
+
+    def test_two_couplets_emit_two_numbered_lyrics_on_same_note(self):
+        m = parse_solfa("d : r : m : f", tonic="C")
+        m.measures[0].beat_lyrics = [
+            ["Do", "Ré", "Mi", "Fa"],
+            ["un", "deux", None, "quatre"],
+        ]
+        _attach_lyrics_to_notes(m.measures[0], cap=16, n_beats=4)
+
+        xml = to_musicxml(m)
+        root = ET.fromstring(xml[xml.index("<score-partwise"):])
+        notes = root.findall(".//note")
+
+        first_lyrics = notes[0].findall("lyric")
+        self.assertEqual(
+            {(el.get("number"), el.findtext("text")) for el in first_lyrics},
+            {("1", "Do"), ("2", "un")},
+        )
+        # 3e temps ("Mi") : couplet 2 est vide (None) -> un seul <lyric>.
+        third_lyrics = notes[2].findall("lyric")
+        self.assertEqual(len(third_lyrics), 1)
+        self.assertEqual(third_lyrics[0].get("number"), "1")
+        self.assertEqual(third_lyrics[0].findtext("text"), "Mi")
 
 
 if __name__ == "__main__":

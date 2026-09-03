@@ -52,7 +52,15 @@ export interface Measure {
   repeat?: "forward" | "backward" | string;
   ending?: { number?: string; type?: string };
   implicit?: boolean;
-  beatLyrics?: (string | null)[];
+  /**
+   * Paroles par COUPLET puis par temps : `beatLyrics[couplet][temps]`
+   * (couplet et temps 0-based). Format toujours imbriqué en écriture ; un
+   * score chargé depuis la base peut encore porter l'ANCIEN format plat à un
+   * seul couplet (`(string | null)[]`, sans niveau couplet) — voir
+   * `normalizeBeatLyricsCouplets` dans `lyricsCouplets.ts`, seule fonction
+   * autorisée à lire ce champ pour rester compatible avec les deux formats.
+   */
+  beatLyrics?: (string | null)[][] | (string | null)[];
 }
 
 export interface VoiceModel {

@@ -9,8 +9,10 @@
 Paroles (lyrics) :
   Optionnelles, passées dans une chaîne au même format que la notation :
   séparateurs | (mesures) et : / ! (temps). Chaque temps peut contenir
-  un mot/syllabe ou être vide. Le résultat est stocké dans
-  Measure.beat_lyrics (liste de str|None par temps).
+  un mot/syllabe ou être vide. Le résultat est stocké comme couplet unique
+  dans Measure.beat_lyrics[0] (liste de str|None par temps) ; le format
+  supporte plusieurs couplets (Measure.beat_lyrics[couplet][temps]) pour
+  l'édition via le frontend, hors de ce paramètre texte.
 """
 from __future__ import annotations
 
@@ -209,28 +211,33 @@ def _parse_lyrics(
 
 
 def _attach_lyrics_to_notes(measure: Measure, cap: int, n_beats: int) -> None:
-    """Recopie ``measure.beat_lyrics[beat]`` sur la **1ʳᵉ note non-silence** de
-    chaque temps (règle `model.py`). Sans cela, `to_musicxml` n'émet aucun
-    `<lyric>` (le writer lit `NoteEl.lyric`, pas `beat_lyrics`). L'octave/rythme
-    ne sont pas touchés — on ne fait que porter la syllabe sur sa note.
+    """Recopie ``measure.beat_lyrics[couplet][beat]`` sur la **1ʳᵉ note
+    non-silence** de chaque temps, pour CHAQUE couplet (règle `model.py`).
+    Sans cela, `to_musicxml` n'émet aucun `<lyric>` (le writer lit
+    `NoteEl.lyrics`/`NoteEl.lyric`, pas `beat_lyrics`). L'octave/rythme ne
+    sont pas touchés — on ne fait que porter les syllabes sur leur note.
     """
     if not measure.beat_lyrics or n_beats <= 0:
         return
     beat_size = cap // n_beats
     if beat_size <= 0:
         return
+    n_couplets = len(measure.beat_lyrics)
+    assigned_by_couplet: List[set] = [set() for _ in range(n_couplets)]
     onset = 0
-    assigned: set = set()
     for note in measure.notes:
         beat = onset // beat_size
-        if (
-            not note.is_rest
-            and beat not in assigned
-            and beat < len(measure.beat_lyrics)
-            and measure.beat_lyrics[beat]
-        ):
-            note.lyric = measure.beat_lyrics[beat]
-            assigned.add(beat)
+        if not note.is_rest:
+            for ci, couplet in enumerate(measure.beat_lyrics):
+                if (
+                    beat not in assigned_by_couplet[ci]
+                    and beat < len(couplet)
+                    and couplet[beat]
+                ):
+                    while len(note.lyrics) <= ci:
+                        note.lyrics.append(None)
+                    note.lyrics[ci] = couplet[beat]
+                    assigned_by_couplet[ci].add(beat)
         onset += note.duration
 
 
@@ -275,8 +282,8 @@ def parse_solfa(
     """Point d'entrée : convertit une notation sol-fa en ScoreModel.
 
     ``lyrics`` : chaîne de paroles optionnelle, même format que la notation
-    (barres | et séparateurs : / !). Les paroles sont stockées dans
-    Measure.beat_lyrics (par temps, 0-based).
+    (barres | et séparateurs : / !). Les paroles sont stockées comme couplet
+    unique dans Measure.beat_lyrics[0] (par temps, 0-based).
 
     ``beats``/``beat_type`` : signature rythmique MusicXML explicite. Fournie,
     elle autorise les grilles /8 chorales (5/8, 6/8, 10/8 = N croches) et les
@@ -421,7 +428,9 @@ def parse_solfa(
     if lyrics:
         beat_lyrics_by_measure = _parse_lyrics(lyrics, pulses, len(measures))
         for mi, measure in enumerate(measures):
-            measure.beat_lyrics = beat_lyrics_by_measure[mi]
+            # Couplet unique (texte legacy, un seul paramètre `lyrics`) : posé
+            # en couplet 0 — voir `Measure.beat_lyrics` pour le format multi-couplet.
+            measure.beat_lyrics = [beat_lyrics_by_measure[mi]]
             _attach_lyrics_to_notes(measure, _cap_at(caps, mi), pulses)
 
     # Diagnostic d'EXCÉDENT (§7.3) : en mètre constant, une barre |...| qui porte
