@@ -31,10 +31,18 @@ function draftFromScore(score: ScoreResult): ScorePropertiesDraft {
 
 export function ScorePropertiesDrawer({
   score,
+  mode,
+  measuresPerLine,
+  onMeasuresPerLineChange,
   onClose,
   onApply,
 }: {
   score: ScoreResult;
+  /** Le réglage « mesures par ligne » ne s'applique qu'en notation sol-fa. */
+  mode: "score" | "solfa";
+  /** `null` = mise en page automatique. Propre à la partition ouverte, non persisté. */
+  measuresPerLine: number | null;
+  onMeasuresPerLineChange: (value: number | null) => void;
   onClose: () => void;
   onApply: (draft: ScorePropertiesDraft, keyId: string) => void;
 }) {
@@ -124,6 +132,48 @@ export function ScorePropertiesDrawer({
           Mineur la-based : le Doh reste celui de la relative majeure.
         </p>
       </div>
+
+      {mode === "solfa" && (
+        <div className="moo-field">
+          <label htmlFor="prop-measures-per-line">Mesures par ligne</label>
+          <div className="flex items-center gap-2">
+            <input
+              id="prop-measures-per-line"
+              type="number"
+              min={1}
+              max={12}
+              step={1}
+              placeholder="Auto"
+              className="moo-input w-20"
+              value={measuresPerLine ?? ""}
+              onChange={(e) => {
+                const raw = e.target.value;
+                if (raw.trim() === "") {
+                  onMeasuresPerLineChange(null);
+                  return;
+                }
+                const n = Math.round(Number(raw));
+                if (Number.isFinite(n)) {
+                  onMeasuresPerLineChange(Math.min(12, Math.max(1, n)));
+                }
+              }}
+            />
+            {measuresPerLine !== null && (
+              <button
+                type="button"
+                onClick={() => onMeasuresPerLineChange(null)}
+                className="moo-btn moo-btn--secondary"
+              >
+                Auto
+              </button>
+            )}
+          </div>
+          <p className="mt-1 text-xs opacity-60">
+            Vide = mise en page automatique selon la densité de la mesure. Réglage propre à cette
+            partition, appliqué immédiatement et conservé jusqu&apos;à l&apos;export.
+          </p>
+        </div>
+      )}
 
       <div>
         <div className="mb-2 text-xs opacity-80">Portées / voix</div>

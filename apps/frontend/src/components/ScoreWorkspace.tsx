@@ -78,6 +78,10 @@ export function ScoreWorkspace({
   const [pianoOpen, setPianoOpen] = useState(false);
   // Zoom de la feuille (pourcentage, 100 = largeur actuelle) — cf. lib/sheetZoom.ts.
   const [sheetZoom, setSheetZoom] = useState(SHEET_ZOOM_MIN);
+  // Mesures par ligne (sol-fa) : réglage propre à la partition ouverte, non
+  // persisté, actif à l'écran et à l'export tant qu'elle reste ouverte.
+  // `null` = mise en page automatique (cf. ScorePropertiesDrawer).
+  const [measuresPerLine, setMeasuresPerLine] = useState<number | null>(null);
   /**
    * Mode édition. Le design suppose deux modes ; l'app était toujours éditable.
    * En lecture, la feuille reçoit `.moo-sheet--read` qui masque les affordances
@@ -552,6 +556,7 @@ export function ScoreWorkspace({
               readOnly={!editing}
               onTempoChange={setTempo}
               onChange={setResult}
+              measuresPerLine={measuresPerLine}
             />
           </div>
         </div>
@@ -570,6 +575,9 @@ export function ScoreWorkspace({
       {propertiesOpen && (
         <ScorePropertiesDrawer
           score={result}
+          mode={mode}
+          measuresPerLine={measuresPerLine}
+          onMeasuresPerLineChange={setMeasuresPerLine}
           onClose={() => setPropertiesOpen(false)}
           onApply={(draft, keyId) => void applyProperties(draft, keyId)}
         />

@@ -25,9 +25,11 @@ export const ScoreViewer = forwardRef<
     onChange: (next: ScoreResult) => void;
     /** Mode lecture : voir SolfaScore / StaffEditor. */
     readOnly?: boolean;
+    /** Sol-fa uniquement : override du nombre de mesures par ligne (propriété de la partition). */
+    measuresPerLine?: number | null;
   }
 >(function ScoreViewer(
-  { result, mode, tempo, onTempoChange, onChange, readOnly },
+  { result, mode, tempo, onTempoChange, onChange, readOnly, measuresPerLine },
   ref,
 ) {
   if (mode === "score") {
@@ -42,6 +44,7 @@ export const ScoreViewer = forwardRef<
       onTempoChange={onTempoChange}
       onChange={onChange}
       readOnly={readOnly}
+      measuresPerLine={measuresPerLine}
     />
   );
 });

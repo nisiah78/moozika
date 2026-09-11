@@ -1906,6 +1906,52 @@
     display: none;
   }
 
+  /* ── Espacement minimal (système / paroles) ───────────────────────────
+     Avec `.solfa-system` de nouveau insécable (voir plus bas), le pire cas
+     de vide de fin de page = la hauteur d'un système qui ne tient pas dans
+     l'espace restant : interdire la coupure de système ET garantir l'absence
+     de grand vide sont mathématiquement en tension dès qu'un système (SATB +
+     paroles) occupe une fraction significative d'une page — mesuré sur
+     Regina Coeli KV276 (Playwright + pdfjs, avant/après) : réduire seulement
+     les marges/paddings (ci-dessous) ne suffit pas à compenser le retour de
+     `break-inside:avoid` sur `.solfa-system` (vide moyen de bas de page
+     7,4 % → 22,9 % hors dernière page). On réduit donc aussi la police et
+     l'interligne UNIQUEMENT à l'impression (l'écran garde son confort de
+     lecture/clic) : ça rétrécit la hauteur de CHAQUE système, donc le pire
+     cas d'un système repoussé en bloc — sans jamais rien masquer, juste plus
+     petit sur le papier (résolution d'impression ≫ résolution écran). */
+  .solfa-score {
+    --solfa-font-size: 0.78rem !important;
+    --solfa-line-h: 1.2rem !important;
+    --solfa-lyric-font-size: 0.68rem !important;
+  }
+
+  .solfa-system {
+    padding-top: 0.12rem !important;
+    padding-bottom: 0.04rem !important;
+  }
+
+  .solfa-system + .solfa-system {
+    margin-top: 0.06rem !important;
+    padding-top: 0.12rem !important;
+  }
+
+  .solfa-lyrics-row {
+    margin-top: 0.1rem !important;
+  }
+
+  /* 1.5rem à l'écran = place pour cliquer/survoler entre deux systèmes ;
+     à l'impression le filet pointillé (`.solfa-system + .solfa-system`)
+     suffit à séparer visuellement, donc ce vide n'a plus de raison d'être
+     aussi grand. */
+  .solfa-lyrics-row:last-of-type {
+    padding-bottom: 0.3rem !important;
+  }
+
+  .solfa-lyrics-row--voice {
+    padding-bottom: 0.18rem !important;
+  }
+
   .solfa-meta-chip {
     border: none !important;
     background: transparent !important;
@@ -1915,6 +1961,32 @@
 
   .solfa-meta-stack {
     gap: 0.04rem;
+  }
+
+  /* En impression, `.solfa-note-input`/`.solfa-lyric-input` sont des <span>
+     (voir SolfaBeatInput/printMode dans SolfaScore.tsx), plus des <input>.
+     INTERDIT en notation musicale (cf. docs/error.pdf) : un retour à la
+     ligne DANS une note ou une parole scinderait visuellement un temps/mot
+     en deux rangées au milieu d'un système — jamais acceptable, quelle que
+     soit la densité, et ça ne doit JAMAIS faire varier le nombre de mesures
+     par ligne d'une portée. `white-space: nowrap` l'exclut absolument (a
+     remplacé un essai `overflow-wrap: anywhere` qui provoquait exactement
+     ce retour à la ligne).
+     Le résidu que `computeBeatFlexGrow`/`beatInputFontScale` ne peut pas
+     absorber (rétrécissement plafonné à `FONT_SHRINK_FLOOR` pour rester
+     lisible, cf. solfaScore.ts) déborde donc visuellement au lieu de
+     disparaître ou de se scinder — un <span> ne clippe pas nativement
+     (contrairement à un <input>, cf. `overflow: visible` ci-dessous).
+     Débordement VOULU et contrôlé : chaque temps est encadré par un
+     séparateur/barre de mesure (`.solfa-sep`/`.solfa-bar`, texte centré,
+     largeur fixe mais peu occupée), qui absorbe ce débordement (symétrique
+     de part et d'autre grâce à `text-align: center`) — cet espace de
+     séparateur, sinon perdu, plutôt que d'empiéter sur le contenu utile
+     d'un temps voisin. */
+  .solfa-note-input,
+  .solfa-lyric-input {
+    white-space: nowrap;
+    overflow: visible;
   }
 
   /* Champs éditables → texte simple (ni bordure, ni fond, ni surlignage rouge) */
@@ -1974,25 +2046,25 @@
     max-width: 100% !important;
   }
 
-  /* ── Sauts de page : ne pas couper une rangée / une portée en deux ──── */
-  /* PIÈGE corrigé : `.solfa-system` portait aussi `break-inside: avoid` en
-     plus de ses rangées (`.solfa-voice-row`/`.solfa-lyrics-row`, qui la
-     portent déjà chacune). Un système entier devenait alors une seule unité
-     insécable — un système haut (peu de voix actives mais beaucoup de
-     rangées, ex. un passage « Solo ») qui ne tenait pas dans l'espace
-     restant en bas de page basculait EN BLOC sur la page suivante, laissant
-     un grand vide en fin de page précédente au lieu de se scinder entre ses
-     rangées (déjà protégées individuellement). Retirer `.solfa-system` ici
-     laisse le système se répartir sur deux pages sans jamais couper une
-     rangée en deux.
-     `.solfa-meta-row` (directives/nuances/tempo, chips de tonalité) est un
-     enfant direct de `.solfa-system` au même titre que les rangées voix/
-     paroles — elle s'imprime elle aussi (voir `.solfa-meta-chip` plus bas)
-     et grandissait avant ce fix sans protection propre : elle n'héritait sa
-     protection QUE de `break-inside:avoid` sur `.solfa-system`, retiré
-     ci-dessus. Il faut donc la lister explicitement ici, sinon elle peut
-     être coupée en deux par un saut de page dès que plusieurs chips
-     s'empilent (`min-height:1.2rem` extensible). */
+  /* ── Sauts de page : jamais un système coupé entre deux feuilles ─────── */
+  /* REVIRÉ (retour sur 180c9a5) : `.solfa-system` avait perdu `break-inside:
+     avoid` pour éviter un grand vide de fin de page quand un système ne
+     tenait pas dans l'espace restant — au prix de scinder un système entre
+     ses voix sur deux feuilles physiques différentes (ex. S sur la page N,
+     A/T/B sur la page N+1), illisible pour un chœur qui tourne la page en
+     plein système. C'est une régression plus grave que le vide qu'elle
+     évitait : un système ne se scinde JAMAIS entre deux feuilles, sans
+     exception. `.solfa-system` retrouve donc `break-inside: avoid` ici.
+     Le vide de fin de page que ça peut recréer est traité autrement (pas en
+     autorisant la coupure) : espacement système/paroles resserré au minimum
+     ci-dessous, pour que le pire cas (un système poussé en bloc sur la page
+     suivante) reste petit plutôt que d'interdire la coupure de système.
+     Les rangées internes gardent leur propre protection en filet de
+     sécurité : si un système est plus haut qu'une page entière,
+     `break-inside: avoid` du système ne peut de toute façon rien faire (il
+     doit déborder quelque part) — dans ce seul cas, la coupure retombe sur
+     les rangées, jamais en plein milieu d'une voix ou d'une ligne paroles. */
+  .solfa-system,
   .solfa-meta-row,
   .solfa-voice-row,
   .solfa-lyrics-row,

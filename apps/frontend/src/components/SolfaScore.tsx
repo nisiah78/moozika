@@ -465,6 +465,7 @@ const SolfaBeatInput = memo(function SolfaBeatInput({
   onDeletePull,
   onNavigate,
   readOnly,
+  printMode,
   fontShrinkStart,
 }: {
   cellKey: string;
@@ -493,6 +494,16 @@ const SolfaBeatInput = memo(function SolfaBeatInput({
   /** Lecture seule : le CSS masque les affordances, mais seul `readOnly` +
       `tabIndex:-1` empêche vraiment d'atteindre le champ au clavier. */
   readOnly?: boolean;
+  /** Export/impression : un `<input>` clippe TOUJOURS son texte en
+      dépassement (comportement du widget natif, aucun CSS ne le change) —
+      `computeBeatFlexGrow`/`beatInputFontScale` réduisent la fréquence du
+      dépassement mais ne peuvent pas la garantir à zéro pour un contenu
+      arbitraire (voir leurs commentaires). En impression, rendre le contenu
+      en texte simple (span) : peut retourner à la ligne au lieu d'être
+      invisible, ce que `overflow-wrap: anywhere` sur `.solfa-note-input`
+      autorise sous `@media print`. Jamais vrai à l'écran (l'édition a
+      toujours besoin d'un vrai `<input>`). */
+  printMode?: boolean;
   onBackspacePull: (voiceName: string, measureAbs: number, beatIndex: number) => void;
   onDeletePull: (
     voiceName: string,
@@ -527,6 +538,18 @@ const SolfaBeatInput = memo(function SolfaBeatInput({
   // d'un certain point la police rétrécit LOCALEMENT — n'affecte que ce
   // champ, jamais la largeur de sa cellule (aucun désalignement possible).
   const fontScale = beatInputFontScale(draft.length, fontShrinkStart);
+
+  if (printMode) {
+    return (
+      <span
+        data-solfa-beat={cellKey}
+        className="solfa-note-input"
+        style={fontScale !== 1 ? { fontSize: `calc(var(--solfa-font-size) * ${fontScale})` } : undefined}
+      >
+        {draft}
+      </span>
+    );
+  }
 
   return (
     <input
@@ -650,6 +673,7 @@ const SolfaSystemBlock = memo(function SolfaSystemBlock({
   voiceModel,
   primaryVoiceName,
   readOnly,
+  printMode,
   onTripletPlusClick,
   onAddVoice,
 }: {
@@ -716,6 +740,9 @@ const SolfaSystemBlock = memo(function SolfaSystemBlock({
   voiceModel: (voiceName: string) => VoiceModel | undefined;
   primaryVoiceName: string;
   readOnly?: boolean;
+  /** Export/impression : notes et paroles en texte statique (jamais un
+      `<input>`, voir commentaire sur `SolfaBeatInput`). */
+  printMode?: boolean;
   onTripletPlusClick: (
     voiceName: string,
     measureAbs: number,
@@ -972,6 +999,7 @@ const SolfaSystemBlock = memo(function SolfaSystemBlock({
                               <span className="solfa-beat-row solfa-beat-row--triplet-pair">
                                 <SolfaBeatInput
                         readOnly={readOnly}
+                        printMode={printMode}
                                   cellKey={key}
                                   committedValue={committedPair}
                                   beatDiv={div}
@@ -1022,6 +1050,7 @@ const SolfaSystemBlock = memo(function SolfaSystemBlock({
                             <span className="solfa-beat-row">
                               <SolfaBeatInput
                         readOnly={readOnly}
+                        printMode={printMode}
                                 cellKey={key}
                                 committedValue={committed}
                                 beatDiv={div}
@@ -1126,6 +1155,18 @@ const SolfaSystemBlock = memo(function SolfaSystemBlock({
                               style={{ flexGrow: growAt(mi, bi) }}
                             >
                               {inRange ? (
+                                printMode ? (
+                                  <span
+                                    className="solfa-lyric-input"
+                                    style={
+                                      wordFontScale !== 1
+                                        ? { fontSize: `calc(var(--solfa-lyric-font-size) * ${wordFontScale})` }
+                                        : undefined
+                                    }
+                                  >
+                                    {word}
+                                  </span>
+                                ) : (
                                 <input
                                   className="solfa-lyric-input"
                                   readOnly={readOnly}
@@ -1146,6 +1187,7 @@ const SolfaSystemBlock = memo(function SolfaSystemBlock({
                                   }
                                   aria-label={`Paroles ${voice.name} mesure ${measureAbs + 1} temps ${bi + 1}`}
                                 />
+                                )
                               ) : (
                                 <span className="solfa-lyric-input solfa-lyric-input--ghost" aria-hidden />
                               )}
@@ -1251,6 +1293,18 @@ const SolfaSystemBlock = memo(function SolfaSystemBlock({
                     return (
                     <Fragment key={bi}>
                       <span className="solfa-beat-group" style={{ flexGrow: growAt(mi, bi) }}>
+                        {printMode ? (
+                          <span
+                            className="solfa-lyric-input"
+                            style={
+                              wordFontScale !== 1
+                                ? { fontSize: `calc(var(--solfa-lyric-font-size) * ${wordFontScale})` }
+                                : undefined
+                            }
+                          >
+                            {word}
+                          </span>
+                        ) : (
                         <input
                           className="solfa-lyric-input"
                           readOnly={readOnly}
@@ -1266,6 +1320,7 @@ const SolfaSystemBlock = memo(function SolfaSystemBlock({
                           }
                           aria-label={`Paroles couplet ${li + 1} mesure ${measureAbs + 1} temps ${bi + 1}`}
                         />
+                        )}
                       </span>
                       {/* Séparateur SIBLING de .solfa-beat-group (comme .solfa-bar) : pas nested
                           dedans, donc jamais prélevé sur la part flex:1 d'un .solfa-lyric-input —
@@ -1350,10 +1405,21 @@ type SolfaScoreProps = {
    * atteint encore chaque cellule et chaque champ de paroles.
    */
   readOnly?: boolean;
+  /**
+   * Override manuel du nombre de mesures par ligne (propriété de la partition
+   * ouverte, cf. ScorePropertiesDrawer). `null`/`undefined` → mise en page
+   * automatique (measuresPerSystemFor/printMeasuresPerSystemFor selon la
+   * densité). Contrairement à l'auto, l'override reste identique à l'écran et
+   * à l'impression : il doit rester valide jusqu'à l'export.
+   */
+  measuresPerLine?: number | null;
 };
 
 export const SolfaScore = forwardRef<SolfaScoreHandle, SolfaScoreProps>(
-  function SolfaScore({ result, tempo, onTempoChange, onChange, readOnly }, ref) {
+  function SolfaScore(
+    { result, tempo, onTempoChange, onChange, readOnly, measuresPerLine },
+    ref,
+  ) {
   const [lyricsLines, setLyricsLines] = useState<LyricsState[]>([{}]);
   const [voiceLyricsLines, setVoiceLyricsLines] = useState<
     Record<string, VoiceLyricsLine[]>
@@ -1755,9 +1821,9 @@ export const SolfaScore = forwardRef<SolfaScoreHandle, SolfaScoreProps>(
     };
   }, [result, localGrids, beatSchedule]);
 
-  const measuresPerSystem = printLayout
-    ? printMeasuresPerSystemFor(headerPulses)
-    : measuresPerSystemFor(headerPulses);
+  const measuresPerSystem =
+    measuresPerLine ??
+    (printLayout ? printMeasuresPerSystemFor(headerPulses) : measuresPerSystemFor(headerPulses));
   const systems = useMemo(
     () => buildSolfaSystems(displayResult, measuresPerSystem),
     [displayResult, measuresPerSystem],
@@ -3028,6 +3094,7 @@ export const SolfaScore = forwardRef<SolfaScoreHandle, SolfaScoreProps>(
         {systems.map((system) => (
           <SolfaSystemBlock
             readOnly={readOnly}
+            printMode={printLayout}
             key={system.startNumber}
             system={system}
             lyricsLines={lyricsLines}
