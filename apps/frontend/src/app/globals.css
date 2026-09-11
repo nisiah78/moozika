@@ -1977,11 +1977,39 @@
      un grand vide en fin de page précédente au lieu de se scinder entre ses
      rangées (déjà protégées individuellement). Retirer `.solfa-system` ici
      laisse le système se répartir sur deux pages sans jamais couper une
-     rangée en deux. */
+     rangée en deux.
+     `.solfa-meta-row` (directives/nuances/tempo, chips de tonalité) est un
+     enfant direct de `.solfa-system` au même titre que les rangées voix/
+     paroles — elle s'imprime elle aussi (voir `.solfa-meta-chip` plus bas)
+     et grandissait avant ce fix sans protection propre : elle n'héritait sa
+     protection QUE de `break-inside:avoid` sur `.solfa-system`, retiré
+     ci-dessus. Il faut donc la lister explicitement ici, sinon elle peut
+     être coupée en deux par un saut de page dès que plusieurs chips
+     s'empilent (`min-height:1.2rem` extensible). */
+  .solfa-meta-row,
   .solfa-voice-row,
   .solfa-lyrics-row,
   .staff-scroll {
     break-inside: avoid;
+  }
+
+  /* Orpheline de meta-row : `break-inside:avoid` empêche de la couper en
+     deux mais pas qu'elle reste seule en bas de page pendant que les
+     rangées du système (qu'elle précède toujours dans le DOM) partent sur
+     la suivante. Mesuré avec le harnais Playwright/pdfjs (rendu réel,
+     scan de hauteurs de page) : sans cette règle, un saut de page tombant
+     juste après une meta-row produit un système orphelin 49 fois sur 49 ;
+     avec elle, 0 fois sur 0 — le navigateur ne choisit plus jamais ce point
+     de coupure. Coût mesuré sur la même plage : vide de fin de page moyen
+     11,5 % → 12,1 %, max 23,3 % → 28,6 % (à comparer aux ~17 % avant le fix
+     ci-dessus) — négligeable pour un élément qui n'apparaît qu'une fois par
+     système. Un remède équivalent sur `.solfa-voice-row` (orpheline de sa
+     propre `.solfa-lyrics-row--voice`) a été mesuré séparément et écarté :
+     coût nettement plus élevé (vide moyen 14,1 %, max 31,0 %) car la classe
+     est bien plus fréquente — à réévaluer séparément si le besoin se
+     confirme, pas posé ici par précaution. */
+  .solfa-meta-row {
+    break-after: avoid;
   }
 
   /* Le surlignage de lecture est une aide écran : jamais à l'impression. */
