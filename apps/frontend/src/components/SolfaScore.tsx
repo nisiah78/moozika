@@ -25,8 +25,10 @@ import {
 } from "@/lib/lyricsCouplets";
 import { VoiceLyricsScopeMenu } from "@/components/VoiceLyricsScopeMenu";
 import {
+  beatInputFontScale,
   beatScheduleForScore,
   buildSolfaSystems,
+  computeBeatFlexGrow,
   measuresPerSystemFor,
   printMeasuresPerSystemFor,
   stripMeasureAnnotations,
@@ -463,6 +465,7 @@ const SolfaBeatInput = memo(function SolfaBeatInput({
   onDeletePull,
   onNavigate,
   readOnly,
+  fontShrinkStart,
 }: {
   cellKey: string;
   committedValue: string;
@@ -473,6 +476,11 @@ const SolfaBeatInput = memo(function SolfaBeatInput({
   voiceName: string;
   measureAbs: number;
   beatIndex: number;
+  /** Seuil de rétrécissement de police (voir `computeBeatFlexGrow` /
+   * `BeatDensityGrid.fontShrinkStart`) — non fourni pour un temps triolet
+   * (hors périmètre du calcul de densité), `beatInputFontScale` retombe
+   * alors sur son seuil généreux par défaut. */
+  fontShrinkStart?: number;
   onDraft: (key: string, value: string) => void;
   onCommit: (voiceName: string, measureAbs: number, beatIndex: number, value: string) => void;
   onSpaceShift: (
@@ -514,11 +522,18 @@ const SolfaBeatInput = memo(function SolfaBeatInput({
     fill.status === "invalid" ||
     (draft === committedValue && gridHasError);
 
+  // Contenu exceptionnellement dense (ex. m,m,.m,m,) : le grandissement de
+  // colonne (voir `growAt` / `computeBeatFlexGrow`) plafonne, donc au-delà
+  // d'un certain point la police rétrécit LOCALEMENT — n'affecte que ce
+  // champ, jamais la largeur de sa cellule (aucun désalignement possible).
+  const fontScale = beatInputFontScale(draft.length, fontShrinkStart);
+
   return (
     <input
       data-solfa-beat={cellKey}
       className={`solfa-note-input${hasError ? " solfa-note-input--error" : ""}${tripletSpan === 2 ? " solfa-note-input--triplet-pair" : ""}${tripletSpan ? " solfa-note-input--triplet" : ""}`}
       value={draft}
+      style={fontScale !== 1 ? { fontSize: `calc(var(--solfa-font-size) * ${fontScale})` } : undefined}
       disabled={busy}
       readOnly={readOnly}
       tabIndex={readOnly ? -1 : undefined}
@@ -712,6 +727,24 @@ const SolfaSystemBlock = memo(function SolfaSystemBlock({
 }) {
   const N = system.voices[0]?.measures.length ?? 0;
 
+  /* Une seule grille flex-grow par (mesure, temps), partagée par toutes les
+     rangées du système (nuances, chaque voix, chaque ligne de paroles) — voir
+     le commentaire de section dans solfaScore.ts. Recalculée seulement quand
+     le contenu qui la détermine change (saisie de note ou de parole). */
+  const beatDensity = useMemo(
+    () =>
+      computeBeatFlexGrow(system, {
+        cellOverrides,
+        lyricsLines,
+        voiceLyricsLines,
+        voiceTriplets: (voiceName) => voiceModel(voiceName)?.triplets,
+      }),
+    [system, cellOverrides, lyricsLines, voiceLyricsLines, voiceModel],
+  );
+  const growAt = (mi: number, bi: number): number => beatDensity.grow[mi]?.[bi] ?? 1;
+  const fontShrinkStartAt = (mi: number, bi: number): number | undefined =>
+    beatDensity.fontShrinkStart[mi]?.[bi];
+
   return (
     <div className="solfa-system">
       <div className="solfa-meta-row" aria-label="Directives et nuances">
@@ -751,7 +784,10 @@ const SolfaSystemBlock = memo(function SolfaSystemBlock({
                     pm && pvm ? globalChipsForBeat(pm, pvm, measureAbs, bi) : [];
                   return (
                     <Fragment key={bi}>
-                    <span className="solfa-beat-group solfa-beat-group--meta">
+                    <span
+                      className="solfa-beat-group solfa-beat-group--meta"
+                      style={{ flexGrow: growAt(mi, bi) }}
+                    >
                       <span className="solfa-meta-cell">
                         <span className="solfa-meta-stack">
                           {bi === 0 &&
@@ -969,6 +1005,7 @@ const SolfaSystemBlock = memo(function SolfaSystemBlock({
                         <Fragment key={bi}>
                           <span
                             className={`solfa-beat-group${tripletRole ? " solfa-beat-group--triplet" : ""}`}
+                            style={{ flexGrow: growAt(mi, bi) }}
                             data-pm={measureAbs}
                             data-pbf={bi}
                             data-pbt={bi}
@@ -994,6 +1031,7 @@ const SolfaSystemBlock = memo(function SolfaSystemBlock({
                                 voiceName={voice.name}
                                 measureAbs={measureAbs}
                                 beatIndex={bi}
+                                fontShrinkStart={fontShrinkStartAt(mi, bi)}
                                 onDraft={onBeatDraft}
                                 onCommit={onBeatCommit}
                                 onSpaceShift={onSpaceShift}
@@ -1078,15 +1116,26 @@ const SolfaSystemBlock = memo(function SolfaSystemBlock({
                     return (
                       <div key={mi} className="solfa-measure solfa-measure--lyrics">
                         <span className="solfa-bar solfa-bar--ghost">|</span>
-                        {Array.from({ length: B }, (_, bi) => (
+                        {Array.from({ length: B }, (_, bi) => {
+                          const word = line.words[`${measureAbs}-${bi}`] ?? "";
+                          const wordFontScale = beatInputFontScale(word.length, fontShrinkStartAt(mi, bi));
+                          return (
                           <Fragment key={bi}>
-                            <span className="solfa-beat-group">
+                            <span
+                              className="solfa-beat-group"
+                              style={{ flexGrow: growAt(mi, bi) }}
+                            >
                               {inRange ? (
                                 <input
                                   className="solfa-lyric-input"
                                   readOnly={readOnly}
                                   tabIndex={readOnly ? -1 : undefined}
-                                  value={line.words[`${measureAbs}-${bi}`] ?? ""}
+                                  value={word}
+                                  style={
+                                    wordFontScale !== 1
+                                      ? { fontSize: `calc(var(--solfa-lyric-font-size) * ${wordFontScale})` }
+                                      : undefined
+                                  }
                                   onChange={(e) =>
                                     onVoiceLyricChange(
                                       voice.name,
@@ -1107,7 +1156,8 @@ const SolfaSystemBlock = memo(function SolfaSystemBlock({
                               </span>
                             )}
                           </Fragment>
-                        ))}
+                          );
+                        })}
                       </div>
                     );
                   })}
@@ -1195,14 +1245,22 @@ const SolfaSystemBlock = memo(function SolfaSystemBlock({
               return (
                 <div key={mi} className="solfa-measure solfa-measure--lyrics">
                   <span className="solfa-bar solfa-bar--ghost">|</span>
-                  {Array.from({ length: B }, (_, bi) => (
+                  {Array.from({ length: B }, (_, bi) => {
+                    const word = lineLyrics[`${measureAbs}-${bi}`] ?? "";
+                    const wordFontScale = beatInputFontScale(word.length, fontShrinkStartAt(mi, bi));
+                    return (
                     <Fragment key={bi}>
-                      <span className="solfa-beat-group">
+                      <span className="solfa-beat-group" style={{ flexGrow: growAt(mi, bi) }}>
                         <input
                           className="solfa-lyric-input"
                           readOnly={readOnly}
                           tabIndex={readOnly ? -1 : undefined}
-                          value={lineLyrics[`${measureAbs}-${bi}`] ?? ""}
+                          value={word}
+                          style={
+                            wordFontScale !== 1
+                              ? { fontSize: `calc(var(--solfa-lyric-font-size) * ${wordFontScale})` }
+                              : undefined
+                          }
                           onChange={(e) =>
                             onLyricChange(li, `${measureAbs}-${bi}`, e.target.value)
                           }
@@ -1224,7 +1282,8 @@ const SolfaSystemBlock = memo(function SolfaSystemBlock({
                         </span>
                       )}
                     </Fragment>
-                  ))}
+                    );
+                  })}
                 </div>
               );
             })}
