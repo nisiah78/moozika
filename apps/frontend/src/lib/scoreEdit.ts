@@ -1,7 +1,7 @@
 import type { Measure, NoteEl, ScoreResult, TripletMark, Voice, VoiceModel } from "@/lib/types";
 import { modelToMusicxml, type ModelToMusicxmlMeta } from "@/lib/scoresApi";
 import type { AbsPitch } from "@/lib/staffPitch";
-import { syllableOfPitch, type ResolvedPitch } from "@/lib/movableDo";
+import { syllableOfPitch, tonicStepDistance, type ResolvedPitch, type TransposeDirection } from "@/lib/movableDo";
 import { isTripletPairContinuation, tripletSpanBeatsAt } from "@/lib/triplets";
 import {
   applyKeySignature,
@@ -9,7 +9,12 @@ import {
   type KeySignatureEntry,
 } from "@/lib/keySignatures";
 import { isPercussionVoice, editableVoiceIndices } from "@/lib/voiceAbbr";
-import { transposePitchesFromSyllables } from "@/lib/measureDirectives";
+import {
+  shiftNotationByDegree,
+  shiftPitchesByDegree,
+  shiftNotationByOctave,
+  shiftPitchesByOctave,
+} from "@/lib/measureDirectives";
 
 export function cloneScore(result: ScoreResult): ScoreResult {
   return JSON.parse(JSON.stringify(result)) as ScoreResult;
@@ -296,9 +301,28 @@ export function removeVoice(score: ScoreResult, index: number): ScoreResult {
   return next;
 }
 
+/** Le Doh (mouvable-do) change-t-il pour cette tonalité ? Sinon, transposer
+ * ou garder les notes revient au même — pas la peine de demander à l'utilisateur. */
+export function keyChangeShiftsDoh(
+  score: ScoreResult,
+  keyEntry: KeySignatureEntry,
+): boolean {
+  const prev = keySignatureFromHeader(
+    score.header,
+    score.voices[0]?.model.fifths,
+  );
+  return prev.doh !== applyKeySignature(keyEntry).tonic;
+}
+
 export function applyGlobalKeyChange(
   score: ScoreResult,
   keyEntry: KeySignatureEntry,
+  /** true = transposer (la syllabe ÉCRITE se décale du nombre de degrés
+   * séparant les deux toniques, cf. `docs/task.md`) ; false = garder les
+   * notes telles quelles (rien ne change à part l'étiquette de tonalité). */
+  transpose = true,
+  /** Sens de la transposition (ignoré si `transpose` est false). */
+  direction: TransposeDirection = "up",
 ): ScoreResult {
   const next = cloneScore(score);
   const prev = keySignatureFromHeader(
@@ -312,19 +336,49 @@ export function applyGlobalKeyChange(
   next.header.mode = mode;
   next.header.fifths = fifths;
 
+  // Décalage de degré : magnitude PARTAGÉE par « haut » et « bas » (le plus
+  // court des deux sens, ex. Fa→Do : 3 degrés — une quarte — dans les deux
+  // cas), seul le signe change. Confirmé par l'exemple donné : Fa→Do « s »
+  // devient « d » vers le haut, « r » vers le bas (magnitude 3 des deux
+  // côtés, pas 4 en montant / 3 en descendant séparément).
+  const { up, down } = tonicStepDistance(prev.doh, tonic);
+  const magnitude = Math.min(up, down) || Math.max(up, down);
+  const degreeShift = direction === "up" ? magnitude : -magnitude;
+
   for (const voice of next.voices) {
     voice.model.tonic = tonic;
     voice.model.fifths = fifths;
     voice.model.mode = mode;
-    if (dohChanged) {
-      transposePitchesFromSyllables(
-        voice.model,
-        0,
-        tonic,
-        voice.model.dohOctave ?? 4,
-      );
-    }
+    // « Garder les notes telles quelles » (transpose=false) ne touche
+    // délibérément ni note.pitch ni note.pitch.syllable ni voice.notation :
+    // seule l'étiquette de tonalité change. Sert à corriger une tonalité mal
+    // détectée (ex. Audiveris) SANS toucher des syllabes déjà correctes —
+    // toute resyllabification serait une décision non demandée.
+    if (!dohChanged || !transpose || degreeShift === 0) continue;
+    const dohOctave = voice.model.dohOctave ?? 4;
+    shiftPitchesByDegree(voice.model, 0, prev.doh, tonic, dohOctave, degreeShift);
+    voice.notation = shiftNotationByDegree(voice.notation, 0, degreeShift, voice.model);
   }
+  return next;
+}
+
+/**
+ * Décale TOUTE une voix (modèle + notation écrite) de ±1 octave — pendant
+ * sol-fa de `shiftVoiceOctave` dans `StaffEditor.tsx` (portée). Corrige une
+ * erreur d'octave (OMR ou saisie) sans changer le degré/la syllabe écrite ;
+ * réversible d'un clic. L'appelant reste responsable de borner l'octave
+ * résultante (0–9, cf. `Pitch.octave`) avant d'appliquer ce décalage.
+ */
+export function shiftVoiceOctave(
+  score: ScoreResult,
+  voiceIndex: number,
+  delta: number,
+): ScoreResult {
+  const next = cloneScore(score);
+  const voice = next.voices[voiceIndex];
+  if (!voice) return score;
+  shiftPitchesByOctave(voice.model, delta);
+  voice.notation = shiftNotationByOctave(voice.notation, delta);
   return next;
 }
 
@@ -340,6 +394,9 @@ export function applyScoreProperties(
   score: ScoreResult,
   draft: ScorePropertiesDraft,
   keyEntry: KeySignatureEntry,
+  /** Ignoré si la tonalité ne change pas de Doh. Cf. `keyChangeShiftsDoh`. */
+  transpose = true,
+  direction: TransposeDirection = "up",
 ): { score: ScoreResult; needsRegen: boolean } {
   let next = cloneScore(score);
   let needsRegen = false;
@@ -350,7 +407,7 @@ export function applyScoreProperties(
 
   const prevKey = keySignatureFromHeader(next.header, next.voices[0]?.model.fifths);
   if (prevKey.id !== keyEntry.id) {
-    next = applyGlobalKeyChange(next, keyEntry);
+    next = applyGlobalKeyChange(next, keyEntry, transpose, direction);
     needsRegen = true;
   }
 
@@ -388,6 +445,9 @@ export async function regenerateFromModels(
   const prevTriplets = voices.map((v) => v.model.triplets);
   // enterMeasure (divisi) n'existe pas en MusicXML : à re-attacher par index.
   const prevEnter = voices.map((v) => v.model.enterMeasure);
+  // lyricsRanges (portée des paroles propres à une voix) : même piège, non
+  // exprimée en MusicXML.
+  const prevLyricsRanges = voices.map((v) => v.model.lyricsRanges);
   // Ne jamais écraser la notation éditeur par to_solfa du backend :
   // avec divisions=12 (triolets), un to_solfa non aligné réécrivait
   // « d : r : m : f » en « d : - : - : r » et cassait les mesures voisines.
@@ -410,6 +470,7 @@ export async function regenerateFromModels(
         ...v.model,
         triplets: prevTriplets[i] ?? v.model.triplets,
         enterMeasure: prevEnter[i] ?? v.model.enterMeasure,
+        lyricsRanges: prevLyricsRanges[i] ?? v.model.lyricsRanges,
         partName: voices[i]?.model.partName || v.model.partName,
         mode: voices[i]?.model.mode ?? v.model.mode,
       },

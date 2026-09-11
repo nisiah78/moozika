@@ -16,7 +16,14 @@ import type { Measure as ModelMeasure, ScoreResult, TripletMark, VoiceModel } fr
 import { TempoControl } from "@/components/TempoControl";
 import { IconTrash } from "@/components/icons";
 import { buildSolfaMarkdown } from "@/lib/solfaMarkdown";
-import { normalizeBeatLyricsCouplets } from "@/lib/lyricsCouplets";
+import {
+  measureInLyricsRange,
+  normalizeBeatLyricsCouplets,
+  rangeForVoiceLyricsScope,
+  type VoiceLyricsRange,
+  type VoiceLyricsScope,
+} from "@/lib/lyricsCouplets";
+import { VoiceLyricsScopeMenu } from "@/components/VoiceLyricsScopeMenu";
 import {
   beatScheduleForScore,
   buildSolfaSystems,
@@ -31,9 +38,10 @@ import {
   parseSolfaNotation,
   rebuildVoiceNotation,
   regenerateFromModels,
+  shiftVoiceOctave,
   splitVoiceForDivisi,
 } from "@/lib/scoreEdit";
-import { voiceAbbr } from "@/lib/voiceAbbr";
+import { isPercussionVoice, voiceAbbr } from "@/lib/voiceAbbr";
 import {
   analyzeBeatFill,
   analyzeTripletFill,
@@ -358,36 +366,78 @@ type LyricsState = Record<string, string>;
 /** Une ligne de paroles par couplet (2e couplet, etc.), voir `lyricsLines`. */
 type LyricsChange = (lineIndex: number, key: string, value: string) => void;
 
+/** Une ligne de paroles propre à UNE voix (affichée sous sa portée, pas sous
+ * tout le système) — voir `voiceLyricsLines`. */
+type VoiceLyricsLine = { range: VoiceLyricsRange; words: LyricsState };
+type VoiceLyricsChange = (
+  voiceName: string,
+  lineIndex: number,
+  key: string,
+  value: string,
+) => void;
+
 /**
- * Écrit TOUS les couplets (`lyricsLines`) dans le modèle de la voix 0 avant
- * `flush()`/enregistrement — sinon les paroles tapées dans l'UI ne vivent que
- * dans l'état local de `SolfaScore` et disparaissent au save/reload.
- * `Measure.beatLyrics` est imbriqué `[couplet][temps]` (voir `types.ts` et
- * `app/solfa/model.py`) : un couplet vide (aucun mot) est représenté par une
- * ligne de `null`, sauf en fin de liste où les couplets vides sont retirés
- * pour ne pas grossir le modèle pour rien.
+ * Écrit TOUS les couplets globaux (`lyricsLines`, partagés par tout le
+ * système) ET les lignes propres à chaque voix (`voiceLyricsLines`) dans le
+ * modèle avant `flush()`/enregistrement — sinon les paroles tapées dans l'UI
+ * ne vivent que dans l'état local de `SolfaScore` et disparaissent au
+ * save/reload.
+ *
+ * `Measure.beatLyrics` reste un seul espace d'index par voix (`[couplet][
+ * temps]`, voir `types.ts`/`app/solfa/model.py`) : les couplets globaux
+ * (voix 0 uniquement) occupent les premiers index, les lignes propres à la
+ * voix les index suivants — leur portée est enregistrée à part dans
+ * `VoiceModel.lyricsRanges` (`{couplet, startMeasure, endMeasure}`), qui fait
+ * foi pour re-scinder les deux à la relecture (voir la seed dans l'effet plus
+ * bas). Une ligne jamais remplie (aucun mot dans SA portée) est retirée
+ * avant enregistrement, comme un couplet global vide.
  */
-function withLyricsLinesApplied(score: ScoreResult, lines: LyricsState[]): ScoreResult {
-  const voice0 = score.voices[0];
-  if (!voice0) return score;
-  const schedule = beatScheduleForModel(voice0.model, voice0.model.measures.length);
-  const measures = voice0.model.measures.map((measure, mi) => {
-    const beatCount = schedule[mi] ?? 0;
-    const couplets = lines.map((line) =>
-      Array.from({ length: beatCount }, (_, bi) => line[`${mi}-${bi}`]?.trim() || null),
-    );
-    let lastNonEmpty = -1;
-    couplets.forEach((couplet, ci) => {
-      if (couplet.some((word) => word !== null)) lastNonEmpty = ci;
-    });
-    return { ...measure, beatLyrics: couplets.slice(0, lastNonEmpty + 1) };
-  });
+function withLyricsLinesApplied(
+  score: ScoreResult,
+  lines: LyricsState[],
+  voiceLines: Record<string, VoiceLyricsLine[]>,
+): ScoreResult {
   return {
     ...score,
-    voices: [
-      { ...voice0, model: { ...voice0.model, measures } },
-      ...score.voices.slice(1),
-    ],
+    voices: score.voices.map((voice, vi) => {
+      const ownLines = (voiceLines[voice.name] ?? []).filter((line) =>
+        Object.values(line.words).some((w) => w?.trim()),
+      );
+      if (vi !== 0 && ownLines.length === 0) return voice;
+
+      const schedule = beatScheduleForModel(voice.model, voice.model.measures.length);
+      const globalOffset = vi === 0 ? lines.length : 0;
+      const measures = voice.model.measures.map((measure, mi) => {
+        const beatCount = schedule[mi] ?? 0;
+        const globalCouplets =
+          vi === 0
+            ? lines.map((line) =>
+                Array.from({ length: beatCount }, (_, bi) => line[`${mi}-${bi}`]?.trim() || null),
+              )
+            : [];
+        const ownCouplets = ownLines.map((line) =>
+          Array.from({ length: beatCount }, (_, bi) =>
+            measureInLyricsRange(line.range, mi)
+              ? line.words[`${mi}-${bi}`]?.trim() || null
+              : null,
+          ),
+        );
+        const couplets = [...globalCouplets, ...ownCouplets];
+        let lastNonEmpty = -1;
+        couplets.forEach((couplet, ci) => {
+          if (couplet.some((word) => word !== null)) lastNonEmpty = ci;
+        });
+        return { ...measure, beatLyrics: couplets.slice(0, lastNonEmpty + 1) };
+      });
+
+      const lyricsRanges = ownLines.map((line, li) => ({
+        couplet: globalOffset + li,
+        startMeasure: line.range.startMeasure,
+        ...(line.range.endMeasure != null ? { endMeasure: line.range.endMeasure } : {}),
+      }));
+
+      return { ...voice, model: { ...voice.model, measures, lyricsRanges } };
+    }),
   };
 }
 
@@ -562,6 +612,10 @@ const SolfaSystemBlock = memo(function SolfaSystemBlock({
   onLyricChange,
   onAddLyricsLine,
   onRemoveLyricsLine,
+  voiceLyricsLines,
+  onVoiceLyricChange,
+  onOpenVoiceLyricsMenu,
+  onRemoveVoiceLyricsLine,
   onBeatDraft,
   onBeatCommit,
   onSpaceShift,
@@ -589,6 +643,17 @@ const SolfaSystemBlock = memo(function SolfaSystemBlock({
   onLyricChange: LyricsChange;
   onAddLyricsLine: (afterIndex: number) => void;
   onRemoveLyricsLine: (lineIndex: number) => void;
+  /** Lignes de paroles propres à chaque voix, par nom de voix. */
+  voiceLyricsLines: Record<string, VoiceLyricsLine[]>;
+  onVoiceLyricChange: VoiceLyricsChange;
+  onOpenVoiceLyricsMenu: (
+    voiceName: string,
+    systemStartMeasure: number,
+    systemMeasureCount: number,
+    clientX: number,
+    clientY: number,
+  ) => void;
+  onRemoveVoiceLyricsLine: (voiceName: string, lineIndex: number) => void;
   onBeatDraft: (key: string, value: string) => void;
   onBeatCommit: (voiceName: string, measureAbs: number, beatIndex: number, value: string) => void;
   onSpaceShift: (
@@ -789,10 +854,36 @@ const SolfaSystemBlock = memo(function SolfaSystemBlock({
       </div>
 
       <div className="solfa-music">
-        {system.voices.map((voice) => (
-          <div key={voice.name} className="solfa-voice-row">
-            <div className="solfa-label">
+        {system.voices.map((voice) => {
+          const sysStart = system.startNumber - 1;
+          const linesForVoice = voiceLyricsLines[voice.name] ?? [];
+          return (
+          <Fragment key={voice.name}>
+          <div className="solfa-voice-row">
+            <div className="solfa-label flex flex-row">
+              <button
+                type="button"
+                className="solfa-voice-lyrics-plus"
+                title={`Ajouter des paroles pour ${voice.name}`}
+                disabled={readOnly || busy}
+                aria-label={`Ajouter des paroles pour ${voice.name}, avant cette portée`}
+                onClick={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  const r = (e.target as HTMLElement).getBoundingClientRect();
+                  onOpenVoiceLyricsMenu(
+                    voice.name,
+                    sysStart,
+                    voice.measures.length,
+                    r.left,
+                    r.bottom + 4,
+                  );
+                }}
+              >
+                +
+              </button>
               <span className="solfa-abbr">{voiceAbbr(voice.name)}</span>
+              
             </div>
 
             <div className="solfa-row-content">
@@ -934,7 +1025,100 @@ const SolfaSystemBlock = memo(function SolfaSystemBlock({
               <span className="solfa-bar">|</span>
             </div>
           </div>
-        ))}
+
+          {linesForVoice.map((line, li) => {
+            const sysEnd = sysStart + voice.measures.length - 1;
+            if (line.range.endMeasure != null && line.range.endMeasure < sysStart) return null;
+            if (line.range.startMeasure > sysEnd) return null;
+            return (
+              <div key={li} className="solfa-lyrics-row solfa-lyrics-row--voice">
+                <div className="solfa-voice-lyrics-label">
+                  <button
+                    type="button"
+                    className="solfa-lyrics-plus"
+                    title={`Ajouter une autre ligne de paroles pour ${voice.name}`}
+                    disabled={readOnly || busy}
+                    aria-label={`Ajouter une autre ligne de paroles pour ${voice.name}`}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      const r = (e.target as HTMLElement).getBoundingClientRect();
+                      onOpenVoiceLyricsMenu(
+                        voice.name,
+                        sysStart,
+                        voice.measures.length,
+                        r.left,
+                        r.bottom + 4,
+                      );
+                    }}
+                  >
+                    +
+                  </button>
+                  <button
+                    type="button"
+                    className="solfa-lyrics-trash"
+                    title="Supprimer cette ligne de paroles"
+                    disabled={readOnly || busy}
+                    aria-label={`Supprimer les paroles de ${voice.name}`}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      onRemoveVoiceLyricsLine(voice.name, li);
+                    }}
+                  >
+                    <IconTrash size={11} />
+                  </button>
+                </div>
+                <div className="solfa-row-content">
+                  {voice.measures.map((measure, mi) => {
+                    const measureAbs = sysStart + mi;
+                    const B = measure.beats.length;
+                    const midBeat = Math.floor(B / 2);
+                    const inRange = measureInLyricsRange(line.range, measureAbs);
+                    return (
+                      <div key={mi} className="solfa-measure solfa-measure--lyrics">
+                        <span className="solfa-bar solfa-bar--ghost">|</span>
+                        {Array.from({ length: B }, (_, bi) => (
+                          <Fragment key={bi}>
+                            <span className="solfa-beat-group">
+                              {inRange ? (
+                                <input
+                                  className="solfa-lyric-input"
+                                  readOnly={readOnly}
+                                  tabIndex={readOnly ? -1 : undefined}
+                                  value={line.words[`${measureAbs}-${bi}`] ?? ""}
+                                  onChange={(e) =>
+                                    onVoiceLyricChange(
+                                      voice.name,
+                                      li,
+                                      `${measureAbs}-${bi}`,
+                                      e.target.value,
+                                    )
+                                  }
+                                  aria-label={`Paroles ${voice.name} mesure ${measureAbs + 1} temps ${bi + 1}`}
+                                />
+                              ) : (
+                                <span className="solfa-lyric-input solfa-lyric-input--ghost" aria-hidden />
+                              )}
+                            </span>
+                            {bi < B - 1 && (
+                              <span className="solfa-sep solfa-sep--ghost" aria-hidden>
+                                {bi + 1 === midBeat ? "!" : ":"}
+                              </span>
+                            )}
+                          </Fragment>
+                        ))}
+                      </div>
+                    );
+                  })}
+                  <span className="solfa-bar solfa-bar--ghost">|</span>
+                </div>
+              </div>
+            );
+          })}
+          </Fragment>
+          );
+        })}
       </div>
 
       <div className="solfa-addvoice-row" aria-label="Ajouter une voix">
@@ -1112,6 +1296,16 @@ type SolfaScoreProps = {
 export const SolfaScore = forwardRef<SolfaScoreHandle, SolfaScoreProps>(
   function SolfaScore({ result, tempo, onTempoChange, onChange, readOnly }, ref) {
   const [lyricsLines, setLyricsLines] = useState<LyricsState[]>([{}]);
+  const [voiceLyricsLines, setVoiceLyricsLines] = useState<
+    Record<string, VoiceLyricsLine[]>
+  >({});
+  const [voiceLyricsMenu, setVoiceLyricsMenu] = useState<{
+    voiceName: string;
+    systemStartMeasure: number;
+    systemMeasureCount: number;
+    x: number;
+    y: number;
+  } | null>(null);
   const [localGrids, setLocalGrids] = useState<Record<string, string[][]>>({});
   /** Commits simples (1 cellule) sans rebuild de toute la partition. */
   const [cellOverrides, setCellOverrides] = useState<Record<string, string>>({});
@@ -1158,6 +1352,8 @@ export const SolfaScore = forwardRef<SolfaScoreHandle, SolfaScoreProps>(
   localGridsRef.current = localGrids;
   const lyricsLinesRef = useRef(lyricsLines);
   lyricsLinesRef.current = lyricsLines;
+  const voiceLyricsLinesRef = useRef(voiceLyricsLines);
+  voiceLyricsLinesRef.current = voiceLyricsLines;
   /** Brouillons de frappe : ref seule (pas de setState) pour ne pas re-rendre toute la partition. */
   const beatDraftsRef = useRef<Record<string, string>>({});
   const cellOverridesRef = useRef(cellOverrides);
@@ -1196,6 +1392,68 @@ export const SolfaScore = forwardRef<SolfaScoreHandle, SolfaScoreProps>(
       if (prev.length <= 1) return prev;
       const next = prev.filter((_, i) => i !== lineIndex);
       lyricsLinesRef.current = next;
+      return next;
+    });
+  }, []);
+
+  const handleOpenVoiceLyricsMenu = useCallback(
+    (
+      voiceName: string,
+      systemStartMeasure: number,
+      systemMeasureCount: number,
+      x: number,
+      y: number,
+    ) => {
+      setVoiceLyricsMenu({ voiceName, systemStartMeasure, systemMeasureCount, x, y });
+    },
+    [],
+  );
+
+  /** Ajoute une ligne de paroles pour LA voix/portée cliquée, avec l'étendue
+   * choisie dans le popup (voir `rangeForVoiceLyricsScope`). */
+  const addVoiceLyricsLine = useCallback(
+    (scope: VoiceLyricsScope) => {
+      if (!voiceLyricsMenu) return;
+      const { voiceName, systemStartMeasure, systemMeasureCount } = voiceLyricsMenu;
+      const range = rangeForVoiceLyricsScope(scope, systemStartMeasure, systemMeasureCount);
+      setVoiceLyricsLines((prev) => {
+        const existing = prev[voiceName] ?? [];
+        const next = { ...prev, [voiceName]: [...existing, { range, words: {} }] };
+        voiceLyricsLinesRef.current = next;
+        return next;
+      });
+      setVoiceLyricsMenu(null);
+    },
+    [voiceLyricsMenu],
+  );
+
+  const handleVoiceLyricChange = useCallback<VoiceLyricsChange>(
+    (voiceName, lineIndex, key, value) => {
+      setVoiceLyricsLines((prev) => {
+        const lines = prev[voiceName];
+        if (!lines?.[lineIndex]) return prev;
+        const nextLines = lines.slice();
+        nextLines[lineIndex] = {
+          ...nextLines[lineIndex],
+          words: { ...nextLines[lineIndex].words, [key]: value },
+        };
+        const next = { ...prev, [voiceName]: nextLines };
+        voiceLyricsLinesRef.current = next;
+        return next;
+      });
+    },
+    [],
+  );
+
+  const handleRemoveVoiceLyricsLine = useCallback((voiceName: string, lineIndex: number) => {
+    setVoiceLyricsLines((prev) => {
+      const lines = prev[voiceName];
+      if (!lines) return prev;
+      const nextLines = lines.filter((_, i) => i !== lineIndex);
+      const next = { ...prev };
+      if (nextLines.length > 0) next[voiceName] = nextLines;
+      else delete next[voiceName];
+      voiceLyricsLinesRef.current = next;
       return next;
     });
   }, []);
@@ -1351,16 +1609,45 @@ export const SolfaScore = forwardRef<SolfaScoreHandle, SolfaScoreProps>(
     // ce correctif) comme le nouveau format imbriqué. Une ligne partagée pour
     // tout le système par couplet, cf. la convention déjà utilisée par la clé
     // `${measureAbs}-${beatIndex}`.
+    //
+    // Un couplet de la voix 0 avec une entrée dans `lyricsRanges` est une
+    // ligne PROPRE à cette voix (nouveau bouton « + » de portée), pas un
+    // couplet global : `withLyricsLinesApplied` les distingue au save par cet
+    // index, donc la seed doit appliquer exactement la même règle en sens
+    // inverse pour ne pas faire « remonter » une ligne de voix en couplet
+    // global (ou l'inverse) à chaque rechargement.
     const seededLines: LyricsState[] = [];
-    (result.voices[0]?.model.measures ?? []).forEach((measure, mi) => {
-      normalizeBeatLyricsCouplets(measure.beatLyrics).forEach((couplet, li) => {
-        couplet.forEach((word, bi) => {
-          if (word) {
-            seededLines[li] = seededLines[li] ?? {};
-            seededLines[li][`${mi}-${bi}`] = word;
-          }
+    const seededVoiceLines: Record<string, VoiceLyricsLine[]> = {};
+    result.voices.forEach((voice, vi) => {
+      const ranges = new Map<number, VoiceLyricsRange>();
+      (voice.model.lyricsRanges ?? []).forEach((r) => {
+        ranges.set(r.couplet, { startMeasure: r.startMeasure, endMeasure: r.endMeasure });
+      });
+      const ownWords: Record<number, LyricsState> = {};
+      voice.model.measures.forEach((measure, mi) => {
+        normalizeBeatLyricsCouplets(measure.beatLyrics).forEach((couplet, ci) => {
+          const isOwn = vi === 0 ? ranges.has(ci) : true;
+          couplet.forEach((word, bi) => {
+            if (!word) return;
+            if (isOwn) {
+              ownWords[ci] = ownWords[ci] ?? {};
+              ownWords[ci][`${mi}-${bi}`] = word;
+            } else {
+              seededLines[ci] = seededLines[ci] ?? {};
+              seededLines[ci][`${mi}-${bi}`] = word;
+            }
+          });
         });
       });
+      const ownIndices = Object.keys(ownWords)
+        .map(Number)
+        .sort((a, b) => a - b);
+      if (ownIndices.length > 0) {
+        seededVoiceLines[voice.name] = ownIndices.map((ci) => ({
+          range: ranges.get(ci) ?? { startMeasure: 0 },
+          words: ownWords[ci],
+        }));
+      }
     });
     for (let li = 0; li < seededLines.length; li += 1) {
       seededLines[li] = seededLines[li] ?? {};
@@ -1368,6 +1655,8 @@ export const SolfaScore = forwardRef<SolfaScoreHandle, SolfaScoreProps>(
     const initialLines = seededLines.length > 0 ? seededLines : [{}];
     setLyricsLines(initialLines);
     lyricsLinesRef.current = initialLines;
+    setVoiceLyricsLines(seededVoiceLines);
+    voiceLyricsLinesRef.current = seededVoiceLines;
     setError(
       anyError
         ? "Certains temps sont incomplets ou trop longs (surlignés en rouge)."
@@ -1843,10 +2132,54 @@ export const SolfaScore = forwardRef<SolfaScoreHandle, SolfaScoreProps>(
     const withLyrics = withLyricsLinesApplied(
       latestResultRef.current,
       lyricsLinesRef.current,
+      voiceLyricsLinesRef.current,
     );
     latestResultRef.current = withLyrics;
     return withLyrics;
   }, [beatSchedule, beatDivSchedule, runExclusive, publishParsed]);
+
+  /**
+   * Décale TOUTE une voix de ±1 octave (parité avec le bouton `8↓`/`8↑` de
+   * `StaffEditor.tsx` côté portée). On flush d'abord les brouillons de
+   * cellule en cours pour ne pas les perdre, HORS de `runExclusive` : `flush`
+   * gère déjà sa propre exclusivité, l'imbriquer bloquerait (la file
+   * d'attente attendrait sa propre résolution).
+   */
+  const shiftVoiceOctaveAndRegen = useCallback(
+    async (voiceIndex: number, delta: number) => {
+      if (!onChange) return;
+      await flushCurrent();
+      await runExclusive(async () => {
+        const base = latestResultRef.current;
+        const voice = base.voices[voiceIndex];
+        if (!voice) return;
+        const pitched = voice.model.measures.flatMap((m) =>
+          m.notes.filter((n) => !n.isRest && n.pitch),
+        );
+        if (pitched.length === 0) return;
+        // Décalage ATOMIQUE, comme côté portée : on ne bouge QUE si TOUTES
+        // les notes restent dans [0,9], sinon aucune ne bouge.
+        const octs = pitched.map((n) => n.pitch!.octave);
+        if (Math.min(...octs) + delta < 0 || Math.max(...octs) + delta > 9) {
+          setError("Décalage impossible : octave hors limites (0–9).");
+          return;
+        }
+        setBusy(true);
+        setError(null);
+        try {
+          const shifted = shiftVoiceOctave(base, voiceIndex, delta);
+          const regenerated = await regenerateFromModels(shifted, shifted.voices);
+          latestResultRef.current = regenerated;
+          onChangeRef.current?.(regenerated);
+        } catch (e) {
+          setError(e instanceof Error ? e.message : String(e));
+        } finally {
+          setBusy(false);
+        }
+      });
+    },
+    [onChange, flushCurrent, runExclusive],
+  );
 
   useImperativeHandle(
     ref,
@@ -1854,7 +2187,12 @@ export const SolfaScore = forwardRef<SolfaScoreHandle, SolfaScoreProps>(
       flush: flushCurrent,
       exportMarkdown: async () => {
         const next = await flushCurrent();
-        return buildSolfaMarkdown(next, tempo, lyricsLinesRef.current);
+        return buildSolfaMarkdown(
+          next,
+          tempo,
+          lyricsLinesRef.current,
+          voiceLyricsLinesRef.current,
+        );
       },
     }),
     [flushCurrent, tempo],
@@ -2587,6 +2925,46 @@ export const SolfaScore = forwardRef<SolfaScoreHandle, SolfaScoreProps>(
         </div>
       )}
 
+      {/* Décalage d'octave par voix : parité avec les boutons `8↓`/`8↑` de
+          StaffEditor (portée). Regroupés ici plutôt que dans `.solfa-label`
+          (overlay `pointer-events:none`, répété à chaque système) : une seule
+          rangée, jamais dupliquée. Masqué en lecture, comme côté portée. */}
+      {!readOnly && onChange && (
+        <div className="solfa-voice-octaves mb-3 flex flex-wrap items-center gap-3 px-1 text-xs">
+          {result.voices.map((voice, vi) =>
+            isPercussionVoice(voice) ? null : (
+              <span key={voice.name} className="inline-flex items-center gap-1">
+                <span className="font-semibold opacity-70">{voiceAbbr(voice.name)}</span>
+                <span
+                  className="inline-flex overflow-hidden border"
+                  style={{ borderColor: "var(--paper-div)" }}
+                >
+                  <button
+                    type="button"
+                    className="px-1 leading-none opacity-70 hover:opacity-100 disabled:opacity-30"
+                    title={`Descendre ${voice.name} d'une octave`}
+                    disabled={busy}
+                    onClick={() => void shiftVoiceOctaveAndRegen(vi, -1)}
+                  >
+                    8↓
+                  </button>
+                  <button
+                    type="button"
+                    className="border-l px-1 leading-none opacity-70 hover:opacity-100 disabled:opacity-30"
+                    style={{ borderColor: "var(--paper-div)" }}
+                    title={`Monter ${voice.name} d'une octave`}
+                    disabled={busy}
+                    onClick={() => void shiftVoiceOctaveAndRegen(vi, 1)}
+                  >
+                    8↑
+                  </button>
+                </span>
+              </span>
+            ),
+          )}
+        </div>
+      )}
+
       <div className="solfa-score__body">
         {systems.map((system) => (
           <SolfaSystemBlock
@@ -2597,6 +2975,10 @@ export const SolfaScore = forwardRef<SolfaScoreHandle, SolfaScoreProps>(
             onLyricChange={handleLyricChange}
             onAddLyricsLine={handleAddLyricsLine}
             onRemoveLyricsLine={handleRemoveLyricsLine}
+            voiceLyricsLines={voiceLyricsLines}
+            onVoiceLyricChange={handleVoiceLyricChange}
+            onOpenVoiceLyricsMenu={handleOpenVoiceLyricsMenu}
+            onRemoveVoiceLyricsLine={handleRemoveVoiceLyricsLine}
             onBeatDraft={handleBeatDraft}
             onBeatCommit={handleBeatCommit}
             onSpaceShift={spaceShift}
@@ -2622,6 +3004,16 @@ export const SolfaScore = forwardRef<SolfaScoreHandle, SolfaScoreProps>(
           />
         ))}
       </div>
+
+      {voiceLyricsMenu && (
+        <VoiceLyricsScopeMenu
+          x={voiceLyricsMenu.x}
+          y={voiceLyricsMenu.y}
+          voiceLabel={voiceLyricsMenu.voiceName}
+          onSelect={addVoiceLyricsLine}
+          onClose={() => setVoiceLyricsMenu(null)}
+        />
+      )}
 
       {addVoiceMenu && (
         <AddVoiceMenu

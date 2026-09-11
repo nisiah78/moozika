@@ -34,6 +34,7 @@ export const IconBook = (p: IconProps) => (
 );
 export const IconMail = (p: IconProps) => <Svg {...p} d={["M4 5h16v14H4zM4 6l8 6 8-6"]} />;
 export const IconPlus = (p: IconProps) => <Svg {...p} d={["M12 5v14M5 12h14"]} />;
+export const IconMinus = (p: IconProps) => <Svg {...p} d={["M5 12h14"]} />;
 export const IconSearch = (p: IconProps) => (
   <svg width={p.size ?? 18} height={p.size ?? 18} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} className={p.className} aria-hidden>
     <circle cx="11" cy="11" r="7" />

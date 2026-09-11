@@ -51,7 +51,7 @@ class NoteEl:
     lyrics: List[Optional[str]] = field(default_factory=list)
     """Paroles multi-couplets sur cette note : `lyrics[i]` = texte du couplet i (0-based),
     None si ce couplet n'a rien sur cette note. Rempli par
-    `parser._attach_lyrics_to_notes` depuis `Measure.beat_lyrics` ; consommé par
+    `Measure.sync_lyrics_to_notes` depuis `Measure.beat_lyrics` ; consommé par
     `musicxml._append_note` pour émettre un `<lyric number="i+1">` par couplet.
     Prioritaire sur `lyric` (legacy, couplet unique) quand non vide."""
     # --- détail expressif (optionnel, lu du MusicXML ; ne change pas la hauteur)
@@ -200,8 +200,9 @@ class Measure:
     (couplet et temps 0-based). None = pas de texte pour ce temps sur ce
     couplet. Stockées à ce niveau pour le frontend (grille d'édition) ; la
     note portant chaque parole est la première note non-silence du temps
-    correspondant (voir `parser._attach_lyrics_to_notes`, qui recopie tous
-    les couplets sur `NoteEl.lyrics`).
+    correspondant (voir `sync_lyrics_to_notes`, qui recopie tous les
+    couplets sur `NoteEl.lyrics` — SEULE source lue par `musicxml._append_note`
+    pour émettre les `<lyric>`, jamais `beat_lyrics` directement).
 
     Format JSON (`to_dict`) toujours imbriqué : `[["c1 t0", "c1 t1"], ["c2
     t0", null]]`. `from_dict` accepte en LECTURE l'ancien format plat à un
@@ -222,6 +223,54 @@ class Measure:
     key_fifths: Optional[int] = None
     # Tonique déclarée si key_fifths est posé (mouvable-do). Ex. 'F', 'Bb'.
     key_tonic: Optional[str] = None
+
+    def sync_lyrics_to_notes(self) -> None:
+        """Recopie `beat_lyrics[couplet][beat]` sur la **1ʳᵉ note non-silence**
+        de chaque temps, pour CHAQUE couplet. Sans cela, `musicxml.to_musicxml`
+        n'émet aucun `<lyric>` (le writer lit `NoteEl.lyrics`/`NoteEl.lyric`,
+        jamais `beat_lyrics`). L'octave/rythme ne sont pas touchés — on ne
+        fait que porter les syllabes sur leur note.
+
+        Auto-suffisant (aucun paramètre externe de mètre) : `n_beats` vient de
+        la longueur de `beat_lyrics[0]` (un temps par entrée, par construction
+        — voir le format ci-dessus) et `cap` de la somme réelle des durées de
+        cette mesure (invariant « notes + silences = 1 mesure exacte »,
+        cf. `parser._enforce_measure_capacity`) plutôt qu'un mètre théorique
+        passé par l'appelant — robuste même sur une mesure en excédent
+        signalé (§7.3 `music-theory.md`).
+
+        Idempotent (recalcule `NoteEl.lyrics` en entier à chaque appel, sans
+        lire son état précédent) : appelable à la fois par `parser.parse_solfa`
+        (juste après avoir posé `beat_lyrics`) et par `musicxml._append_part`
+        (systématiquement, pour couvrir aussi les paroles ajoutées/éditées
+        APRÈS le parsing initial — édition sol-fa, `ScoreModel.from_dict` — qui
+        ne repassent jamais par `parse_solfa`)."""
+        if not self.beat_lyrics:
+            return
+        n_beats = len(self.beat_lyrics[0])
+        if n_beats <= 0:
+            return
+        cap = sum(n.duration for n in self.notes)
+        beat_size = cap // n_beats
+        if beat_size <= 0:
+            return
+        n_couplets = len(self.beat_lyrics)
+        assigned_by_couplet: List[set] = [set() for _ in range(n_couplets)]
+        onset = 0
+        for note in self.notes:
+            beat = onset // beat_size
+            if not note.is_rest:
+                for ci, couplet in enumerate(self.beat_lyrics):
+                    if (
+                        beat not in assigned_by_couplet[ci]
+                        and beat < len(couplet)
+                        and couplet[beat]
+                    ):
+                        while len(note.lyrics) <= ci:
+                            note.lyrics.append(None)
+                        note.lyrics[ci] = couplet[beat]
+                        assigned_by_couplet[ci].add(beat)
+            onset += note.duration
 
     def to_dict(self) -> dict:
         d: dict = {"number": self.number, "notes": [n.to_dict() for n in self.notes]}
@@ -318,6 +367,16 @@ class ScoreModel:
     # 0-based) dérivées des <time-modification> à l'import portée — sans elles le
     # front rend un triolet comme 3 notes « en trop » sur un temps binaire.
     triplets: List[dict] = field(default_factory=list)
+    # Portée (mesures ABSOLUES, 0-based, inclusives) des couplets propres à
+    # CETTE voix : {"couplet": int, "startMeasure": int, "endMeasure": int|absent}.
+    # `couplet` indexe le même espace que `Measure.beat_lyrics[couplet]`.
+    # `endMeasure` absent = jusqu'à la fin, suit la partition si elle
+    # s'allonge. Un couplet SANS entrée ici n'est pas restreint (couplet
+    # "global", affiché sur tout le système — comportement historique).
+    # Repère front pur, comme `triplets` : jamais exprimée en MusicXML, donc
+    # à re-attacher après régénération (voir `regenerateFromModels` côté
+    # frontend, même piège que `enterMeasure`).
+    lyrics_ranges: List[dict] = field(default_factory=list)
     # Avertissements de composition NON bloquants (ex. mesure excédentaire) — le
     # parseur ne fausse pas la partition en silence : il la produit ET signale le
     # défaut, pour affichage/correction dans l'interface (cf. invariant §7.3).
@@ -341,6 +400,8 @@ class ScoreModel:
         }
         if self.triplets:
             d["triplets"] = self.triplets
+        if self.lyrics_ranges:
+            d["lyricsRanges"] = self.lyrics_ranges
         if self.warnings:
             d["warnings"] = self.warnings
         return d
@@ -368,4 +429,5 @@ class ScoreModel:
             ),
             has_lyric=bool(d.get("hasLyric", False)),
             triplets=list(d.get("triplets") or []),
+            lyrics_ranges=list(d.get("lyricsRanges") or []),
         )

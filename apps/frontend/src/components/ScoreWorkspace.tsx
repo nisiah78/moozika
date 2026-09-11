@@ -13,14 +13,23 @@ import { applyBeatHighlight } from "@/lib/playbackHighlight";
 import { followPlaybackScroll, resetPlaybackScroll } from "@/lib/playbackScroll";
 import { addScoreVersion, createScore, deleteScore, modelToMusicxml } from "@/lib/scoresApi";
 import { ScorePropertiesDrawer } from "@/components/ScorePropertiesDrawer";
-import { applyScoreProperties, regenerateFromModels } from "@/lib/scoreEdit";
-import { KEY_SIGNATURE_OPTIONS } from "@/lib/keySignatures";
+import { TonalityChangeModal } from "@/components/TonalityChangeModal";
+import {
+  applyScoreProperties,
+  keyChangeShiftsDoh,
+  regenerateFromModels,
+  type ScorePropertiesDraft,
+} from "@/lib/scoreEdit";
+import { KEY_SIGNATURE_OPTIONS, formatKeyOption, keySignatureFromHeader } from "@/lib/keySignatures";
+import type { TransposeDirection } from "@/lib/movableDo";
 import { buildSolfaMarkdown } from "@/lib/solfaMarkdown";
 import { useToasts } from "@/components/Toasts";
 import { useScoreDraft } from "@/components/ScoreDraftProvider";
 import { ROUTES, type Notation } from "@/lib/navigation";
 import { ToolRail, type RailItem } from "@/components/ToolRail";
 import { Segmented } from "@/components/Segmented";
+import { SheetZoomControl } from "@/components/SheetZoomControl";
+import { SHEET_ZOOM_MIN } from "@/lib/sheetZoom";
 import {
   IconArrowLeft,
   IconCheck,
@@ -59,7 +68,16 @@ export function ScoreWorkspace({
   const [warnings, setWarnings] = useState<string[]>(initialScore.warnings ?? []);
   const [tempo, setTempo] = useState<TempoSettings>(() => defaultTempoSettings(initialScore));
   const [propertiesOpen, setPropertiesOpen] = useState(false);
+  const [pendingKeyChange, setPendingKeyChange] = useState<{
+    base: ScoreResult;
+    draft: ScorePropertiesDraft;
+    keyId: string;
+    fromLabel: string;
+    toLabel: string;
+  } | null>(null);
   const [pianoOpen, setPianoOpen] = useState(false);
+  // Zoom de la feuille (pourcentage, 100 = largeur actuelle) — cf. lib/sheetZoom.ts.
+  const [sheetZoom, setSheetZoom] = useState(SHEET_ZOOM_MIN);
   /**
    * Mode édition. Le design suppose deux modes ; l'app était toujours éditable.
    * En lecture, la feuille reçoit `.moo-sheet--read` qui masque les affordances
@@ -155,6 +173,7 @@ export function ScoreWorkspace({
               tempo: quarterBpm,
               triplets: v.model.triplets,
               enterMeasure: v.model.enterMeasure,
+              lyricsRanges: v.model.lyricsRanges,
               partName: v.model.partName || cv.model.partName,
               dohOctave: v.model.dohOctave ?? cv.model.dohOctave,
               mode: v.model.mode ?? cv.model.mode,
@@ -203,23 +222,62 @@ export function ScoreWorkspace({
     }
   }, [result, scoreId, mode, tempo, push, fail, setDraft, router]);
 
-  const applyProperties = useCallback(
-    async (draft: Parameters<typeof applyScoreProperties>[1], keyId: string) => {
+  const runApplyProperties = useCallback(
+    async (
+      base: ScoreResult,
+      draft: ScorePropertiesDraft,
+      keyId: string,
+      transpose: boolean,
+      direction: TransposeDirection = "up",
+    ) => {
       try {
-        const flushed = mode === "solfa" ? await viewerRef.current?.flush() : null;
-        const base = flushed ?? result;
         const keyEntry = KEY_SIGNATURE_OPTIONS.find((k) => k.id === keyId);
         if (!keyEntry) throw new Error("Tonalité inconnue");
-        const { score: mutated, needsRegen } = applyScoreProperties(base, draft, keyEntry);
+        const { score: mutated, needsRegen } = applyScoreProperties(
+          base,
+          draft,
+          keyEntry,
+          transpose,
+          direction,
+        );
         const next = needsRegen ? await regenerateFromModels(mutated, mutated.voices) : mutated;
         setResult(next);
         setPropertiesOpen(false);
+        setPendingKeyChange(null);
         push({ kind: "ok", title: "Propriétés appliquées" });
       } catch (e) {
         fail(e);
       }
     },
-    [result, mode, fail, push],
+    [fail, push],
+  );
+
+  const applyProperties = useCallback(
+    async (draft: ScorePropertiesDraft, keyId: string) => {
+      const flushed = mode === "solfa" ? await viewerRef.current?.flush() : null;
+      const base = flushed ?? result;
+      const keyEntry = KEY_SIGNATURE_OPTIONS.find((k) => k.id === keyId);
+      if (!keyEntry) {
+        fail(new Error("Tonalité inconnue"));
+        return;
+      }
+      // Le Doh ne bouge pas (ex. simple changement de mode) : transposer ou
+      // garder les notes revient au même, pas la peine de demander.
+      if (!keyChangeShiftsDoh(base, keyEntry)) {
+        await runApplyProperties(base, draft, keyId, true);
+        return;
+      }
+      const fromKey = keySignatureFromHeader(base.header, base.voices[0]?.model.fifths);
+      setPropertiesOpen(false);
+      setPendingKeyChange({
+        base,
+        draft,
+        keyId,
+        fromLabel: formatKeyOption(fromKey).trim(),
+        toLabel: formatKeyOption(keyEntry).trim(),
+      });
+    },
+    [result, mode, fail, runApplyProperties],
   );
 
   const switchMode = useCallback(
@@ -424,6 +482,8 @@ export function ScoreWorkspace({
             les deux modes, contrairement aux affordances d'édition. */}
         <TempoControl value={tempo} onChange={setTempo} compact />
 
+        <SheetZoomControl value={sheetZoom} onChange={setSheetZoom} />
+
         <Segmented
           name="notation"
           value={NOTATION_OF[mode]}
@@ -462,7 +522,10 @@ export function ScoreWorkspace({
           className="moo-canvas"
           style={{ "--moo-canvas-pad-bottom": pianoOpen ? "210px" : "30px" } as React.CSSProperties}
         >
-          <div className={`moo-sheet${editing ? "" : " moo-sheet--read"}`}>
+          <div
+            className={`moo-sheet${editing ? "" : " moo-sheet--read"}`}
+            style={{ "--moo-sheet-zoom": sheetZoom / 100 } as React.CSSProperties}
+          >
             {/* En-tête imprimé pour la vue solfège (la vue sol-fa a déjà le sien). */}
             {mode === "score" && (
               <header className="hidden pb-4 text-center print:block">
@@ -509,6 +572,31 @@ export function ScoreWorkspace({
           score={result}
           onClose={() => setPropertiesOpen(false)}
           onApply={(draft, keyId) => void applyProperties(draft, keyId)}
+        />
+      )}
+
+      {pendingKeyChange && (
+        <TonalityChangeModal
+          fromLabel={pendingKeyChange.fromLabel}
+          toLabel={pendingKeyChange.toLabel}
+          onTranspose={(direction) =>
+            void runApplyProperties(
+              pendingKeyChange.base,
+              pendingKeyChange.draft,
+              pendingKeyChange.keyId,
+              true,
+              direction,
+            )
+          }
+          onKeepPitches={() =>
+            void runApplyProperties(
+              pendingKeyChange.base,
+              pendingKeyChange.draft,
+              pendingKeyChange.keyId,
+              false,
+            )
+          }
+          onCancel={() => setPendingKeyChange(null)}
         />
       )}
     </div>

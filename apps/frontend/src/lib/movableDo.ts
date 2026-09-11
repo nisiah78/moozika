@@ -215,6 +215,77 @@ export function pitchForSyllableNear(
   return best;
 }
 
+export type TransposeDirection = "up" | "down";
+
+/**
+ * Nombre de degrés diatoniques séparant deux toniques, dans chaque sens
+ * (`up.down === 7 - up` sauf à 0). Ex. Fa→Do : `up=4` (Fa-Sol-La-Si-Do, une
+ * quinte), `down=3` (Fa-Mi-Ré-Do, une quarte).
+ */
+export function tonicStepDistance(
+  oldTonic: string,
+  newTonic: string,
+): { up: number; down: number } {
+  const oldLetter = TONIC_MAP[normalizeTonic(oldTonic)].letter;
+  const newLetter = TONIC_MAP[normalizeTonic(newTonic)].letter;
+  const oldIdx = LETTERS.indexOf(oldLetter as (typeof LETTERS)[number]);
+  const newIdx = LETTERS.indexOf(newLetter as (typeof LETTERS)[number]);
+  const up = ((newIdx - oldIdx) % 7 + 7) % 7;
+  const down = (7 - up) % 7;
+  return { up, down };
+}
+
+/**
+ * Décale une syllabe d'un nombre FIXE de degrés diatoniques — spec
+ * `docs/task.md` : « Transposer vers le haut/bas » déplace la syllabe ÉCRITE
+ * elle-même du nombre de degrés séparant les deux toniques, pas seulement sa
+ * hauteur absolue. Gère les degrés diatoniques et chromatiques (delta
+ * préservé) ; l'octave suit le franchissement de cycle (7 degrés).
+ *
+ * ATTENTION théorie musicale : un décalage diatonique fixe NE conserve PAS
+ * les intervalles réels en demi-tons — le motif ton/demi-ton d'une gamme
+ * majeure n'est pas régulier (les degrés 3→4 et 7→8 ne font qu'un demi-ton,
+ * les autres deux). Un même décalage de degré peut donc représenter tantôt
+ * un demi-ton, tantôt un ton entier selon le degré de départ. Ce n'est pas
+ * une transposition acoustique exacte — comportement demandé explicitement.
+ */
+export function shiftSyllableByDegrees(
+  core: string,
+  octaveShift: number,
+  degreeShift: number,
+): { core: string; octaveShift: number } {
+  const c = core.toLowerCase();
+  let degree: number;
+  let delta: number;
+  if (c in DIATONIC) {
+    degree = DIATONIC[c];
+    delta = 0;
+  } else if (c in CHROMATIC) {
+    [degree, delta] = CHROMATIC[c];
+  } else {
+    throw new Error(`syllabe sol-fa inconnue: ${core}`);
+  }
+
+  const total = degree - 1 + degreeShift;
+  const octaveBump = Math.floor(total / 7);
+  const newDegree = (((total % 7) + 7) % 7) + 1;
+  const keyDelta = `${newDegree}:${delta >= 0 ? "+" : ""}${delta}`;
+
+  let newCore: string;
+  let enharmonicBump = 0;
+  if (delta === 0) {
+    newCore = DIATONIC_REVERSE[newDegree]!;
+  } else if (keyDelta in CHROMATIC_REVERSE) {
+    newCore = CHROMATIC_REVERSE[keyDelta]!;
+  } else if (keyDelta in ENHARMONIC_REVERSE) {
+    [newCore, enharmonicBump] = ENHARMONIC_REVERSE[keyDelta]!;
+  } else {
+    throw new Error(`décalage non représentable (degré ${newDegree}, delta ${delta})`);
+  }
+
+  return { core: newCore, octaveShift: octaveShift + octaveBump + enharmonicBump };
+}
+
 export function withOctaveMarks(core: string, octaveShift: number): string {
   if (octaveShift > 0) return core + "'".repeat(octaveShift);
   if (octaveShift < 0) return core + ",".repeat(-octaveShift);

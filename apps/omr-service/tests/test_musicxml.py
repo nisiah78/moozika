@@ -1,7 +1,7 @@
 import unittest
 import xml.etree.ElementTree as ET
 
-from app.solfa.parser import parse_solfa, _attach_lyrics_to_notes
+from app.solfa.parser import parse_solfa
 from app.solfa.musicxml import to_musicxml
 
 
@@ -86,12 +86,16 @@ class TestMultiCoupletLyricsXml(unittest.TestCase):
             self.assertEqual(lyric_el.get("number"), "1")
 
     def test_two_couplets_emit_two_numbered_lyrics_on_same_note(self):
+        # `beat_lyrics` posé APRÈS le parsing (comme une édition sol-fa qui ne
+        # repasse jamais par `parse_solfa`) : `to_musicxml` doit quand même les
+        # attacher aux notes tout seul (régression du bug où seul le chemin
+        # `parse_solfa(lyrics=...)` le faisait — `/musicxml/from-models`,
+        # utilisé par CHAQUE édition frontend, n'émettait alors aucun <lyric>).
         m = parse_solfa("d : r : m : f", tonic="C")
         m.measures[0].beat_lyrics = [
             ["Do", "Ré", "Mi", "Fa"],
             ["un", "deux", None, "quatre"],
         ]
-        _attach_lyrics_to_notes(m.measures[0], cap=16, n_beats=4)
 
         xml = to_musicxml(m)
         root = ET.fromstring(xml[xml.index("<score-partwise"):])

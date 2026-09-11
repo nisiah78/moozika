@@ -210,37 +210,6 @@ def _parse_lyrics(
     return result
 
 
-def _attach_lyrics_to_notes(measure: Measure, cap: int, n_beats: int) -> None:
-    """Recopie ``measure.beat_lyrics[couplet][beat]`` sur la **1ʳᵉ note
-    non-silence** de chaque temps, pour CHAQUE couplet (règle `model.py`).
-    Sans cela, `to_musicxml` n'émet aucun `<lyric>` (le writer lit
-    `NoteEl.lyrics`/`NoteEl.lyric`, pas `beat_lyrics`). L'octave/rythme ne
-    sont pas touchés — on ne fait que porter les syllabes sur leur note.
-    """
-    if not measure.beat_lyrics or n_beats <= 0:
-        return
-    beat_size = cap // n_beats
-    if beat_size <= 0:
-        return
-    n_couplets = len(measure.beat_lyrics)
-    assigned_by_couplet: List[set] = [set() for _ in range(n_couplets)]
-    onset = 0
-    for note in measure.notes:
-        beat = onset // beat_size
-        if not note.is_rest:
-            for ci, couplet in enumerate(measure.beat_lyrics):
-                if (
-                    beat not in assigned_by_couplet[ci]
-                    and beat < len(couplet)
-                    and couplet[beat]
-                ):
-                    while len(note.lyrics) <= ci:
-                        note.lyrics.append(None)
-                    note.lyrics[ci] = couplet[beat]
-                    assigned_by_couplet[ci].add(beat)
-        onset += note.duration
-
-
 def _enforce_measure_capacity(measures: List[Measure], caps: List[int]) -> None:
     """Validation de composition : chaque mesure vaut EXACTEMENT sa capacité en
     divisions (le total des notes + silences d'une mesure = sa capacité, ni plus
@@ -431,7 +400,7 @@ def parse_solfa(
             # Couplet unique (texte legacy, un seul paramètre `lyrics`) : posé
             # en couplet 0 — voir `Measure.beat_lyrics` pour le format multi-couplet.
             measure.beat_lyrics = [beat_lyrics_by_measure[mi]]
-            _attach_lyrics_to_notes(measure, _cap_at(caps, mi), pulses)
+            measure.sync_lyrics_to_notes()
 
     # Diagnostic d'EXCÉDENT (§7.3) : en mètre constant, une barre |...| qui porte
     # plus de pulsations que le mètre supposé n'est pas complétée mais déborde en

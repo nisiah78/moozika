@@ -296,6 +296,11 @@ def _append_part(root: ET.Element, model: ScoreModel, part_id: str) -> None:
             _append_direction(measure_el, d)
         for h in measure.harmonies:
             _append_harmony(measure_el, h)
+        # Systématique (pas seulement au parsing texte initial) : sans ça,
+        # des paroles posées/éditées après coup sur `beat_lyrics` (édition
+        # sol-fa, `ScoreModel.from_dict` via `/musicxml/from-models`) restent
+        # muettes dans le MusicXML — `_append_note` ne lit que `NoteEl.lyrics`.
+        measure.sync_lyrics_to_notes()
         for note in measure.notes:
             _append_note(measure_el, note)
         _append_barline(measure_el, measure)

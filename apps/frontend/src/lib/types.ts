@@ -80,6 +80,9 @@ export interface VoiceModel {
   dohOctave?: number;
   /** Triolets annotés (3 notes sur 1 ou 2 temps, dans la mesure courante). */
   triplets?: TripletMark[];
+  /** Portées des couplets propres à cette voix (paroles sous cette portée
+   * uniquement) — voir `LyricsRange`. */
+  lyricsRanges?: LyricsRange[];
   /**
    * Voix ajoutée par divisi : index (0-based) de la mesure absolue où elle
    * entre. Le rendu sol-fa n'affiche la voix qu'à partir de ce système
@@ -95,6 +98,21 @@ export interface TripletMark {
   startMeasure: number;
   startBeat: number;
   spanBeats: 1 | 2;
+}
+
+/**
+ * Portée (mesures ABSOLUES, 0-based, inclusives) d'un couplet propre à une
+ * voix. `couplet` indexe le même espace que `Measure.beatLyrics[couplet]`.
+ * `endMeasure` absent = jusqu'à la fin, suit la partition si elle s'allonge.
+ * Un couplet sans entrée correspondante n'est pas restreint (couplet
+ * "global", partagé par toutes les voix — comportement historique).
+ * Comme `enterMeasure`, jamais exprimée en MusicXML → à re-attacher après
+ * régénération (voir `regenerateFromModels` dans `scoreEdit.ts`).
+ */
+export interface LyricsRange {
+  couplet: number;
+  startMeasure: number;
+  endMeasure?: number;
 }
 
 export interface Voice {

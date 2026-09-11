@@ -67,6 +67,12 @@
   --moo-sidebar-w: 256px;
   --moo-rail-w: 84px;
   --moo-canvas-pad-bottom: 30px;
+
+  /* Largeur de référence de la feuille = le 100% du zoom (lib/sheetZoom.ts).
+     Toucher cette valeur sans mettre à jour SHEET_BASE_MAX_WIDTH_REM y
+     décalerait le plafond du zoom (10rem par côté). */
+  --moo-sheet-max-w: 960px;
+  --moo-sheet-zoom: 1;
 }
 
 /* Dans `@layer base` et non en CSS nu : ce fichier est inclus APRÈS
@@ -410,7 +416,10 @@
     --color-text: var(--paper-ink);
     --color-divider: var(--paper-div);
 
-    max-width: 960px;
+    /* `--moo-sheet-zoom` (1 = 100%) est posé en inline style par
+       ScoreWorkspace via SheetZoomControl — voir lib/sheetZoom.ts pour le
+       plafond (10rem max ajoutés de chaque côté). */
+    max-width: calc(var(--moo-sheet-max-w) * var(--moo-sheet-zoom));
     margin: 0 auto;
     background: var(--paper);
     color: var(--paper-ink);
@@ -436,6 +445,7 @@
   .moo-sheet--read .solfa-addvoice-row,
   .moo-sheet--read .solfa-lyrics-plus,
   .moo-sheet--read .solfa-lyrics-trash,
+  .moo-sheet--read .solfa-voice-lyrics-plus,
   .moo-sheet--read .staff-stage button {
     display: none !important;
   }
@@ -517,7 +527,15 @@
   background: var(--solfa-paper);
   color: var(--solfa-ink);
   font-family: var(--font-mono);
-  padding: 1.5rem 1.25rem 2rem;
+  /* padding-left élargi (1.25rem -> 2.5rem) : la marge gauche EST la boîte
+     de défilement de `overflow-x: auto` ci-dessous — tout ce qui déborde à
+     gauche de cette boîte est purement et simplement rogné, pas juste
+     visuellement débordé. `.solfa-voice-row .solfa-label` en rangée
+     (abbréviation + bouton « + » paroles, ~2.15rem) y loge en overlay
+     `position:absolute` ; à 1.25rem l'abréviation (premier enfant, donc le
+     plus à gauche) sortait de cette boîte et disparaissait — seul le bouton,
+     juste à l'intérieur, restait visible. */
+  padding: 1.5rem 1.25rem 2rem 2.5rem;
   overflow-x: auto;
 }
 
@@ -636,6 +654,54 @@
 .tempo-control--compact .tempo-control__input:focus {
   outline-color: var(--color-accent);
   border-color: var(--color-accent);
+}
+
+/* ── Zoom de la feuille (loupe façon navigateur) ─────────────────────────
+   Vit dans la barre d'outils sombre du haut, pas sur la feuille claire :
+   les tokens --color-* (chrome) s'appliquent donc directement, pas
+   --paper-*. Voir .moo-sheet / --moo-sheet-zoom pour l'effet, et
+   lib/sheetZoom.ts pour le plafond. */
+.moo-zoom {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  border: 1px solid var(--color-divider);
+  padding: 3px;
+  flex: none;
+}
+
+.moo-zoom__reset,
+.moo-zoom__step {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--color-text);
+  cursor: pointer;
+}
+
+.moo-zoom__reset:hover:not(:disabled),
+.moo-zoom__step:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--color-text) 10%, transparent);
+}
+
+.moo-zoom__reset:disabled,
+.moo-zoom__step:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.moo-zoom__pct {
+  min-width: 2.6rem;
+  text-align: center;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 600;
+  user-select: none;
 }
 
 .solfa-score__titles {
@@ -1042,11 +1108,13 @@
 
 .solfa-voice-row .solfa-label {
   display: flex;
+  flex-direction: row;
   position: absolute;
   right: 100%;
   top: 0;
   bottom: 0;
-  align-items: baseline;
+  align-items: center;
+  gap: 0.2rem;
   padding-right: 0.3rem;
   justify-content: flex-end;
   user-select: none;
@@ -1060,6 +1128,42 @@
   letter-spacing: 0;
   min-width: 0.8rem;
   text-align: right;
+}
+
+/* Bouton « + » avant la portée : ajoute une ligne de paroles propre à CETTE
+   voix (voir VoiceLyricsScopeMenu). Même chrome que `.solfa-lyrics-plus`
+   (masqué par défaut, révélé au survol) mais `pointer-events` réactivé — le
+   conteneur `.solfa-label` les désactive pour l'abréviation, overlay
+   purement visuel. */
+.solfa-voice-lyrics-plus {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 0.85rem;
+  height: 0.85rem;
+  flex: 0 0 auto;
+  border: 1px solid var(--solfa-rule);
+  border-radius: 0;
+  background: var(--paper);
+  color: var(--solfa-muted);
+  font-size: 0.65rem;
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0;
+  opacity: 0;
+  pointer-events: auto;
+  transition: opacity 0.12s ease, color 0.12s ease;
+}
+
+.solfa-voice-row:hover .solfa-voice-lyrics-plus,
+.solfa-voice-lyrics-plus:focus-visible {
+  opacity: 1;
+}
+
+.solfa-voice-lyrics-plus:hover {
+  color: var(--solfa-ink);
+  border-color: var(--solfa-ink);
 }
 
 /* Contenu de la rangée : les mesures s'y distribuent */
@@ -1498,6 +1602,42 @@
   padding-bottom: 1.5rem; /* espace pour les paroles entre systèmes */
 }
 
+/* Ligne de paroles propre à une voix (bouton avant la portée) : intercalée
+   entre deux voix, pas avant le système suivant — un espace de séparation
+   plus discret que `.solfa-lyrics-row:last-of-type` suffit ici. */
+.solfa-lyrics-row--voice {
+  position: relative;
+  padding-bottom: 0.5rem;
+}
+
+/* Étiquette (+ / poubelle) de `.solfa-lyrics-row--voice` : PAS
+   `.solfa-label` — cette classe reste globalement `display:none` (voir plus
+   haut, seule `.solfa-voice-row .solfa-label` y échappe), ce qui rendrait les
+   boutons de paroles inatteignables à la souris. Même overlay
+   `position:absolute` que `.solfa-voice-row .solfa-label` (ne consomme pas
+   la largeur flex:1 de `.solfa-row-content`), mais pointer-events normal :
+   pas d'abréviation à laisser passer en dessous ici. */
+.solfa-voice-lyrics-label {
+  display: flex;
+  flex-direction: column;
+  position: absolute;
+  right: 100%;
+  top: 0;
+  bottom: 0;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 0.15rem;
+  padding-right: 0.3rem;
+}
+
+/* Cellule hors de la portée choisie (voir VoiceLyricsRange) : invisible mais
+   garde la largeur `.solfa-lyric-input` pour préserver l'alignement des
+   colonnes avec la portée de notes, même convention que `.solfa-bar--ghost`. */
+.solfa-lyric-input--ghost {
+  border: none;
+  pointer-events: none;
+}
+
 .solfa-measure--lyrics {
   align-items: stretch;
 }
@@ -1613,7 +1753,7 @@
     --solfa-bar-w: 0.55rem;
     --solfa-sep-w: 0.9rem;
     --solfa-font-size: 0.78rem;
-    padding: 1rem 0.5rem 1.5rem;
+    padding: 1rem 0.5rem 1.5rem 1.75rem;
   }
 
   .solfa-score__header {
@@ -1683,6 +1823,8 @@
   .solfa-beat-chip-x,
   .solfa-lyrics-plus,
   .solfa-lyrics-trash,
+  .solfa-voice-lyrics-plus,
+  .solfa-voice-octaves,
   .staff-stage button {
     display: none !important;
   }

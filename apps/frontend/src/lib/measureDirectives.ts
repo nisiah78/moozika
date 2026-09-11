@@ -15,6 +15,7 @@ import {
   fifthsOf,
   normalizeTonic,
   resolvePitch,
+  shiftSyllableByDegrees,
   syllableOfPitch,
   withOctaveMarks,
 } from "@/lib/movableDo";
@@ -134,6 +135,156 @@ export function transposePitchesFromSyllables(
       } catch {
         /* laisse la hauteur */
       }
+    }
+  }
+}
+
+/**
+ * Transpose une voix en décalant chaque syllabe ÉCRITE d'un nombre fixe de
+ * degrés diatoniques (spec `docs/task.md`) : lit le degré ACTUEL de chaque
+ * note depuis sa hauteur absolue (pas depuis `pitch.syllable`, qui ne porte
+ * jamais de marque d'octave — robuste même si la syllabe stockée était
+ * périmée), le décale via `shiftSyllableByDegrees`, puis résout la nouvelle
+ * hauteur sous la nouvelle tonique. Cf. `shiftSyllableByDegrees` pour la
+ * mise en garde théorique (ce n'est pas une transposition acoustique exacte).
+ */
+export function shiftPitchesByDegree(
+  model: VoiceModel,
+  fromMeasure: number,
+  oldTonic: string,
+  newTonic: string,
+  dohOctave: number,
+  degreeShift: number,
+): void {
+  const normNewTonic = normalizeTonic(newTonic);
+  for (let mi = fromMeasure; mi < model.measures.length; mi++) {
+    const m = model.measures[mi];
+    if (mi > fromMeasure && m.keyTonic) break;
+    const localOldTonic = normalizeTonic(m.keyTonic || oldTonic);
+    for (const note of m.notes) {
+      if (note.isRest || !note.pitch) continue;
+      try {
+        const current = syllableOfPitch(
+          note.pitch.step,
+          note.pitch.alter,
+          note.pitch.octave,
+          localOldTonic,
+          dohOctave,
+        );
+        const shifted = shiftSyllableByDegrees(current.core, current.octaveShift, degreeShift);
+        const p = resolvePitch(shifted.core, shifted.octaveShift, normNewTonic, dohOctave);
+        note.pitch.step = p.step;
+        note.pitch.alter = p.alter;
+        note.pitch.octave = p.octave;
+        note.pitch.syllable = shifted.core;
+      } catch {
+        /* laisse la note */
+      }
+    }
+  }
+}
+
+/** Décale par degré (cf. `shiftSyllableByDegrees`) chaque syllabe écrite
+ * d'un fragment de mesure — contrepartie textuelle de `shiftPitchesByDegree`
+ * (grille affichée cohérente avec le modèle). Opère directement sur le
+ * token écrit (core + marques), pas besoin de tonique ni de hauteur. */
+function shiftMeasureTextByDegree(measureText: string, degreeShift: number): string {
+  let prefix = "";
+  let body = measureText;
+  for (;;) {
+    const m = body.match(/^(\([^)]*\)|\[[^\]]*\])\s*/);
+    if (!m) break;
+    prefix += m[0];
+    body = body.slice(m[0].length);
+  }
+  const rewritten = body.replace(
+    /[drmfslt](?:[aei])?(?:'+|,+|_*)?/gi,
+    (tok) => {
+      const parsed = parseSyllableToken(tok);
+      if (!parsed) return tok;
+      try {
+        const shifted = shiftSyllableByDegrees(parsed.core, parsed.shift, degreeShift);
+        return withOctaveMarks(shifted.core, shifted.octaveShift);
+      } catch {
+        return tok;
+      }
+    },
+  );
+  return prefix + rewritten;
+}
+
+/**
+ * Applique `shiftMeasureTextByDegree` à la notation sol-fa texte d'une voix,
+ * à partir de `fromMeasure` jusqu'au prochain changement de tonique déjà
+ * posé — pendant textuel de `shiftPitchesByDegree`.
+ */
+export function shiftNotationByDegree(
+  notation: string,
+  fromMeasure: number,
+  degreeShift: number,
+  model: VoiceModel,
+): string {
+  if (degreeShift === 0) return notation;
+  const parts = notation.split("|");
+  let logical = 0;
+  for (let pi = 0; pi < parts.length; pi++) {
+    if (!parts[pi].trim()) continue;
+    if (logical > fromMeasure && model.measures[logical]?.keyTonic) break;
+    if (logical >= fromMeasure) {
+      parts[pi] = shiftMeasureTextByDegree(parts[pi], degreeShift);
+    }
+    logical++;
+  }
+  return parts.join("|");
+}
+
+/** Décale les marques d'octave (`'`/`,`) de chaque syllabe écrite d'un
+ * fragment de mesure, sans toucher le degré — contrepartie textuelle de
+ * `shiftPitchesByOctave`. Même repérage de token que `shiftMeasureTextByDegree`
+ * (préfixes `(N/M)`/`(Doh=X)` préservés). */
+function shiftMeasureTextByOctave(measureText: string, delta: number): string {
+  let prefix = "";
+  let body = measureText;
+  for (;;) {
+    const m = body.match(/^(\([^)]*\)|\[[^\]]*\])\s*/);
+    if (!m) break;
+    prefix += m[0];
+    body = body.slice(m[0].length);
+  }
+  const rewritten = body.replace(
+    /[drmfslt](?:[aei])?(?:'+|,+|_*)?/gi,
+    (tok) => {
+      const parsed = parseSyllableToken(tok);
+      if (!parsed) return tok;
+      return withOctaveMarks(parsed.core, parsed.shift + delta);
+    },
+  );
+  return prefix + rewritten;
+}
+
+/**
+ * Applique `shiftMeasureTextByOctave` à TOUTE la notation sol-fa texte d'une
+ * voix — pendant textuel de `shiftPitchesByOctave`. Contrairement à
+ * `shiftNotationByDegree`, ne s'arrête pas au prochain `(Doh=)` : un
+ * changement de tonique ne change pas l'octave, le décalage vaut pour toute
+ * la voix (corrige une erreur d'octave OMR/saisie, réversible d'un clic).
+ */
+export function shiftNotationByOctave(notation: string, delta: number): string {
+  if (delta === 0) return notation;
+  return notation
+    .split("|")
+    .map((part) => (part.trim() ? shiftMeasureTextByOctave(part, delta) : part))
+    .join("|");
+}
+
+/** Décale TOUTES les hauteurs d'une voix de ±1 octave — pendant modèle de
+ * `shiftNotationByOctave`. `note.pitch.syllable` ne porte jamais de marque
+ * d'octave (`note.pitch.octave` fait foi, cf. lecture piano), donc seul
+ * l'entier `octave` bouge ici. */
+export function shiftPitchesByOctave(model: VoiceModel, delta: number): void {
+  for (const m of model.measures) {
+    for (const note of m.notes) {
+      if (!note.isRest && note.pitch) note.pitch.octave += delta;
     }
   }
 }
