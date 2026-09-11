@@ -1052,16 +1052,18 @@
 /* ── Système ───────────────────────────────────────────────────────────── */
 
 .solfa-system {
-  /* Séparation visuelle entre systèmes */
-  padding-top: 0.5rem;
-  padding-bottom: 0.15rem;
+  /* Séparation visuelle entre systèmes (réduite : les valeurs précédentes
+     0.5rem/0.65rem cumulaient à ~1,1rem de vide entre deux systèmes,
+     largement plus que ce qu'il faut pour distinguer le filet pointillé). */
+  padding-top: 0.3rem;
+  padding-bottom: 0.1rem;
   border-bottom: 1px solid transparent;
 }
 
 .solfa-system + .solfa-system {
   border-top: 1px dashed var(--solfa-rule);
-  margin-top: 0.25rem;
-  padding-top: 0.65rem;
+  margin-top: 0.15rem;
+  padding-top: 0.35rem;
 }
 
 .solfa-music {
@@ -1965,8 +1967,17 @@
     max-width: 100% !important;
   }
 
-  /* ── Sauts de page : ne pas couper un système / une portée en deux ──── */
-  .solfa-system,
+  /* ── Sauts de page : ne pas couper une rangée / une portée en deux ──── */
+  /* PIÈGE corrigé : `.solfa-system` portait aussi `break-inside: avoid` en
+     plus de ses rangées (`.solfa-voice-row`/`.solfa-lyrics-row`, qui la
+     portent déjà chacune). Un système entier devenait alors une seule unité
+     insécable — un système haut (peu de voix actives mais beaucoup de
+     rangées, ex. un passage « Solo ») qui ne tenait pas dans l'espace
+     restant en bas de page basculait EN BLOC sur la page suivante, laissant
+     un grand vide en fin de page précédente au lieu de se scinder entre ses
+     rangées (déjà protégées individuellement). Retirer `.solfa-system` ici
+     laisse le système se répartir sur deux pages sans jamais couper une
+     rangée en deux. */
   .solfa-voice-row,
   .solfa-lyrics-row,
   .staff-scroll {
