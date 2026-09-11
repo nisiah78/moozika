@@ -5,3 +5,8 @@
 .env*.local
 *.tsbuildinfo
 next-env.d.ts.timestamp
+
+# Playwright (e2e/notation-render.spec.ts)
+/test-results/
+/e2e-report/
+/playwright/.cache/

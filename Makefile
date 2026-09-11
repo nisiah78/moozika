@@ -1,4 +1,4 @@
-.PHONY: test test-audiveris test-front docker-test docker-up pdf-demo staff-demo \
+.PHONY: test test-audiveris test-front test-front-e2e docker-test docker-up pdf-demo staff-demo \
         lint lint-py lint-php lint-front gate gate-report hooks
 
 # Tests en local (cœur stdlib ; OCR skip si tesseract absent).
@@ -31,6 +31,15 @@ test-audiveris:
 # frontend : les *.test.ts sont du node:assert pur, exécutés par tsx.
 test-front:
 	cd apps/frontend && npm test
+
+# Régression visuelle Playwright (build + serveur prod + navigateur) : geste
+# volontaire, HORS hook pré-commit / make gate (budget ~11s incompatible avec
+# un build+navigateur, cf. scripts/hooks/pre-commit). Baselines dans
+# apps/frontend/e2e/*-snapshots/ ; les mettre à jour n'est jamais silencieux
+# (npm run test:e2e:update, commit explicite requis).
+test-front-e2e:
+	cd apps/frontend && npm run build
+	cd apps/frontend && npm run test:e2e
 
 # --- Qualité (Niveau 2 de la porte) ---------------------------------------
 # pip est cassé en local → pylint vit dans l'image `omr-lint`.

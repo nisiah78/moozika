@@ -183,6 +183,53 @@ Lacune assumée : **`apps/api` n'a aucun test** (pas de PHPUnit, pas de `tests/`
 limite à `php -l` dans `gate.py`, et le rapport le dit explicitement au lieu d'afficher un vert
 trompeur. Au commit, GrumPHP ajoute l'analyse statique mais toujours aucun test de comportement.
 
+## Tests visuels (Playwright) — rendu de notation
+
+`apps/frontend/e2e/` couvre par capture d'écran ce que les tests unitaires (`node:assert` pur, zéro
+DOM) ne peuvent pas voir : le rendu réel de `StaffEditor.tsx` (SVG, portée classique) et
+`SolfaScore.tsx` (HTML, sol-fa tonique). Playwright vit **dans `apps/frontend`** (devDependency,
+pas à la racine du repo) — cohérent avec la règle des 3 apps indépendantes.
+
+- **Route de preview isolée** : `apps/frontend/src/app/dev/apercu-notation/` rend une fixture
+  `ScoreResult` (`?fixture=<nom>&mode=solfa|score`) sans dépendance réseau. `AppShell` (layout
+  racine) reste monté sur cette route (pas de mécanisme pour l'en exempter) — les tests scopent
+  leur capture au conteneur `[data-testid="notation-preview"]`, jamais à la page entière.
+- **Fixtures** (`apps/frontend/e2e/fixtures/*.json`) : **jamais écrites à la main**. Générées en
+  repassant par le vrai pipeline (sol-fa texte → `app.solfa` → MusicXML → `musicXmlResponseToScoreResult`
+  côté frontend), voir `apps/frontend/e2e/fixtures/generate.mjs` et
+  `apps/omr-service/scripts/gen_e2e_fixture.py`. Cohérent avec « MusicXML est le pivot » : un
+  `ScoreResult` inventé à la main dérive facilement du format réel.
+- **Mode impression n'est pas qu'une media query** : `SolfaScore.tsx` a un état React
+  (`printLayout`) qui ne bascule que sur l'événement DOM `beforeprint`/`afterprint`. Un test qui
+  veut le rendu impression doit faire les deux : `page.emulateMedia({ media: 'print' })` **et**
+  `page.evaluate(() => window.dispatchEvent(new Event('beforeprint')))` — `emulateMedia` seul laisse
+  le DOM en `<input>` (mode écran), jamais le `<span>` réellement utilisé à l'impression.
+- **Jamais de retour à la ligne dans une cellule** (`.solfa-note-input`/`.solfa-lyric-input`) : règle
+  de notation musicale non négociable (cf. `docs/error.pdf`, corrigé dans `globals.css` — débordement
+  visuel contrôlé plutôt que wrap). `apps/frontend/e2e/notation-render.spec.ts` vérifie cet invariant
+  structurellement (`Range.getClientRects()` sur le nœud texte — `element.getClientRects()` ne
+  suffit pas, ces cellules sont des flex items blockifiés, toujours 1 rect qu'il y ait wrap interne
+  ou non), pas seulement par diff de pixels.
+- **Hors hook/`make gate`**, volontairement — build + navigateur, incompatible avec le budget ~11s
+  du hook pré-commit. Commande dédiée : `make test-front-e2e` (voir § Commandes). La CI
+  (`.github/workflows/visual-qa.yml`) ne se déclenche que sur PR touchant le rendu de notation
+  (`paths:` scopé), jamais sur toute PR.
+- **Mettre à jour une baseline n'est jamais silencieux** : `npm run test:e2e:update` (ou
+  `-g "<nom>"` pour un test précis) puis relecture des images changées avant de committer.
+- **Pas d'IA payante en CI.** Aucune clé API dans le workflow — cohérent avec la contrainte projet
+  non lucratif/open source. La classification d'un diff visuel échoué est un geste manuel qu'un
+  développeur déclenche dans sa propre session Claude Code (MCP Playwright, voir juste en dessous),
+  jamais automatique, jamais avec mise à jour de baseline sans validation humaine explicite.
+
+MCP Playwright (outil interactif Claude Code, hors CI) : configuré dans `.mcp.json` (scope projet,
+`claude mcp list` pour vérifier la connexion). Pilote un vrai navigateur via l'arbre d'accessibilité
+(peu de tokens, pas de vision nécessaire pour la plupart des interactions) :
+- Ne lance jamais toute la suite `e2e/` pour un changement localisé — filtrer avec
+  `npx playwright test -g "<nom du test/composant touché>"`.
+- Pendant le dev/debug, privilégier l'accessibility snapshot du MCP (lecture du DOM structuré) à un
+  screenshot — ne screenshoter que pour l'assertion finale d'un test.
+- Ne jamais mettre à jour une baseline silencieusement (voir ci-dessus).
+
 ## Commandes
 
 ```bash
@@ -191,6 +238,8 @@ make docker-test   # suite complète dans Docker (= docker compose run --rm omr-
 make docker-up     # postgres + minio + api + audiveris + omr + frontend → :3000 / :8080
 make pdf-demo      # sol-fa malgache jesoa → MusicXML SATB dans /tmp/jesoa.musicxml
 make staff-demo    # PDF portée bpi-bp1340 → sol-fa via Audiveris (Docker requis)
+make test-front-e2e  # régression visuelle Playwright (build + navigateur) — geste
+                     # volontaire, HORS hook/gate (voir § Tests visuels ci-dessous)
 ```
 
 Un seul test / un seul module (depuis `apps/omr-service`) :

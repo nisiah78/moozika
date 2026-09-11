@@ -1,0 +1,597 @@
+{
+  "header": {
+    "title": "Fixture SATB de base",
+    "tonic": "C",
+    "mode": "major",
+    "fifths": 0,
+    "timeSignature": {
+      "beats": 4,
+      "beatType": 4
+    },
+    "tempo": null
+  },
+  "voices": [
+    {
+      "name": "Soprano",
+      "notation": "d : r : m : f | s : l : t : d'",
+      "model": {
+        "tonic": "C",
+        "mode": "major",
+        "fifths": 0,
+        "timeSignature": {
+          "beats": 4,
+          "beatType": 4
+        },
+        "divisions": 4,
+        "dohOctave": 4,
+        "clef": "treble",
+        "tempo": null,
+        "partName": "Soprano",
+        "staffCount": 1,
+        "midiProgram": null,
+        "hasLyric": false,
+        "measures": [
+          {
+            "number": 1,
+            "notes": [
+              {
+                "isRest": false,
+                "duration": 4,
+                "type": "quarter",
+                "dots": 0,
+                "pitch": {
+                  "step": "C",
+                  "alter": 0,
+                  "octave": 4,
+                  "syllable": "d"
+                },
+                "tieStart": false,
+                "tieStop": false
+              },
+              {
+                "isRest": false,
+                "duration": 4,
+                "type": "quarter",
+                "dots": 0,
+                "pitch": {
+                  "step": "D",
+                  "alter": 0,
+                  "octave": 4,
+                  "syllable": "r"
+                },
+                "tieStart": false,
+                "tieStop": false
+              },
+              {
+                "isRest": false,
+                "duration": 4,
+                "type": "quarter",
+                "dots": 0,
+                "pitch": {
+                  "step": "E",
+                  "alter": 0,
+                  "octave": 4,
+                  "syllable": "m"
+                },
+                "tieStart": false,
+                "tieStop": false
+              },
+              {
+                "isRest": false,
+                "duration": 4,
+                "type": "quarter",
+                "dots": 0,
+                "pitch": {
+                  "step": "F",
+                  "alter": 0,
+                  "octave": 4,
+                  "syllable": "f"
+                },
+                "tieStart": false,
+                "tieStop": false
+              }
+            ]
+          },
+          {
+            "number": 2,
+            "notes": [
+              {
+                "isRest": false,
+                "duration": 4,
+                "type": "quarter",
+                "dots": 0,
+                "pitch": {
+                  "step": "G",
+                  "alter": 0,
+                  "octave": 4,
+                  "syllable": "s"
+                },
+                "tieStart": false,
+                "tieStop": false
+              },
+              {
+                "isRest": false,
+                "duration": 4,
+                "type": "quarter",
+                "dots": 0,
+                "pitch": {
+                  "step": "A",
+                  "alter": 0,
+                  "octave": 4,
+                  "syllable": "l"
+                },
+                "tieStart": false,
+                "tieStop": false
+              },
+              {
+                "isRest": false,
+                "duration": 4,
+                "type": "quarter",
+                "dots": 0,
+                "pitch": {
+                  "step": "B",
+                  "alter": 0,
+                  "octave": 4,
+                  "syllable": "t"
+                },
+                "tieStart": false,
+                "tieStop": false
+              },
+              {
+                "isRest": false,
+                "duration": 4,
+                "type": "quarter",
+                "dots": 0,
+                "pitch": {
+                  "step": "C",
+                  "alter": 0,
+                  "octave": 5,
+                  "syllable": "d"
+                },
+                "tieStart": false,
+                "tieStop": false
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "Alto",
+      "notation": "l, : t, : d : r | m : f : s : l",
+      "model": {
+        "tonic": "C",
+        "mode": "major",
+        "fifths": 0,
+        "timeSignature": {
+          "beats": 4,
+          "beatType": 4
+        },
+        "divisions": 4,
+        "dohOctave": 4,
+        "clef": "treble",
+        "tempo": null,
+        "partName": "Alto",
+        "staffCount": 1,
+        "midiProgram": null,
+        "hasLyric": false,
+        "measures": [
+          {
+            "number": 1,
+            "notes": [
+              {
+                "isRest": false,
+                "duration": 4,
+                "type": "quarter",
+                "dots": 0,
+                "pitch": {
+                  "step": "A",
+                  "alter": 0,
+                  "octave": 3,
+                  "syllable": "l"
+                },
+                "tieStart": false,
+                "tieStop": false
+              },
+              {
+                "isRest": false,
+                "duration": 4,
+                "type": "quarter",
+                "dots": 0,
+                "pitch": {
+                  "step": "B",
+                  "alter": 0,
+                  "octave": 3,
+                  "syllable": "t"
+                },
+                "tieStart": false,
+                "tieStop": false
+              },
+              {
+                "isRest": false,
+                "duration": 4,
+                "type": "quarter",
+                "dots": 0,
+                "pitch": {
+                  "step": "C",
+                  "alter": 0,
+                  "octave": 4,
+                  "syllable": "d"
+                },
+                "tieStart": false,
+                "tieStop": false
+              },
+              {
+                "isRest": false,
+                "duration": 4,
+                "type": "quarter",
+                "dots": 0,
+                "pitch": {
+                  "step": "D",
+                  "alter": 0,
+                  "octave": 4,
+                  "syllable": "r"
+                },
+                "tieStart": false,
+                "tieStop": false
+              }
+            ]
+          },
+          {
+            "number": 2,
+            "notes": [
+              {
+                "isRest": false,
+                "duration": 4,
+                "type": "quarter",
+                "dots": 0,
+                "pitch": {
+                  "step": "E",
+                  "alter": 0,
+                  "octave": 4,
+                  "syllable": "m"
+                },
+                "tieStart": false,
+                "tieStop": false
+              },
+              {
+                "isRest": false,
+                "duration": 4,
+                "type": "quarter",
+                "dots": 0,
+                "pitch": {
+                  "step": "F",
+                  "alter": 0,
+                  "octave": 4,
+                  "syllable": "f"
+                },
+                "tieStart": false,
+                "tieStop": false
+              },
+              {
+                "isRest": false,
+                "duration": 4,
+                "type": "quarter",
+                "dots": 0,
+                "pitch": {
+                  "step": "G",
+                  "alter": 0,
+                  "octave": 4,
+                  "syllable": "s"
+                },
+                "tieStart": false,
+                "tieStop": false
+              },
+              {
+                "isRest": false,
+                "duration": 4,
+                "type": "quarter",
+                "dots": 0,
+                "pitch": {
+                  "step": "A",
+                  "alter": 0,
+                  "octave": 4,
+                  "syllable": "l"
+                },
+                "tieStart": false,
+                "tieStop": false
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "Tenor",
+      "notation": "f, : s, : l, : t, | d : r : m : f",
+      "model": {
+        "tonic": "C",
+        "mode": "major",
+        "fifths": 0,
+        "timeSignature": {
+          "beats": 4,
+          "beatType": 4
+        },
+        "divisions": 4,
+        "dohOctave": 4,
+        "clef": "treble",
+        "tempo": null,
+        "partName": "Tenor",
+        "staffCount": 1,
+        "midiProgram": null,
+        "hasLyric": false,
+        "measures": [
+          {
+            "number": 1,
+            "notes": [
+              {
+                "isRest": false,
+                "duration": 4,
+                "type": "quarter",
+                "dots": 0,
+                "pitch": {
+                  "step": "F",
+                  "alter": 0,
+                  "octave": 3,
+                  "syllable": "f"
+                },
+                "tieStart": false,
+                "tieStop": false
+              },
+              {
+                "isRest": false,
+                "duration": 4,
+                "type": "quarter",
+                "dots": 0,
+                "pitch": {
+                  "step": "G",
+                  "alter": 0,
+                  "octave": 3,
+                  "syllable": "s"
+                },
+                "tieStart": false,
+                "tieStop": false
+              },
+              {
+                "isRest": false,
+                "duration": 4,
+                "type": "quarter",
+                "dots": 0,
+                "pitch": {
+                  "step": "A",
+                  "alter": 0,
+                  "octave": 3,
+                  "syllable": "l"
+                },
+                "tieStart": false,
+                "tieStop": false
+              },
+              {
+                "isRest": false,
+                "duration": 4,
+                "type": "quarter",
+                "dots": 0,
+                "pitch": {
+                  "step": "B",
+                  "alter": 0,
+                  "octave": 3,
+                  "syllable": "t"
+                },
+                "tieStart": false,
+                "tieStop": false
+              }
+            ]
+          },
+          {
+            "number": 2,
+            "notes": [
+              {
+                "isRest": false,
+                "duration": 4,
+                "type": "quarter",
+                "dots": 0,
+                "pitch": {
+                  "step": "C",
+                  "alter": 0,
+                  "octave": 4,
+                  "syllable": "d"
+                },
+                "tieStart": false,
+                "tieStop": false
+              },
+              {
+                "isRest": false,
+                "duration": 4,
+                "type": "quarter",
+                "dots": 0,
+                "pitch": {
+                  "step": "D",
+                  "alter": 0,
+                  "octave": 4,
+                  "syllable": "r"
+                },
+                "tieStart": false,
+                "tieStop": false
+              },
+              {
+                "isRest": false,
+                "duration": 4,
+                "type": "quarter",
+                "dots": 0,
+                "pitch": {
+                  "step": "E",
+                  "alter": 0,
+                  "octave": 4,
+                  "syllable": "m"
+                },
+                "tieStart": false,
+                "tieStop": false
+              },
+              {
+                "isRest": false,
+                "duration": 4,
+                "type": "quarter",
+                "dots": 0,
+                "pitch": {
+                  "step": "F",
+                  "alter": 0,
+                  "octave": 4,
+                  "syllable": "f"
+                },
+                "tieStart": false,
+                "tieStop": false
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "Bass",
+      "notation": "d, : d, : d, : d, | d, : d, : d, : d,",
+      "model": {
+        "tonic": "C",
+        "mode": "major",
+        "fifths": 0,
+        "timeSignature": {
+          "beats": 4,
+          "beatType": 4
+        },
+        "divisions": 4,
+        "dohOctave": 4,
+        "clef": "treble",
+        "tempo": null,
+        "partName": "Bass",
+        "staffCount": 1,
+        "midiProgram": null,
+        "hasLyric": false,
+        "measures": [
+          {
+            "number": 1,
+            "notes": [
+              {
+                "isRest": false,
+                "duration": 4,
+                "type": "quarter",
+                "dots": 0,
+                "pitch": {
+                  "step": "C",
+                  "alter": 0,
+                  "octave": 3,
+                  "syllable": "d"
+                },
+                "tieStart": false,
+                "tieStop": false
+              },
+              {
+                "isRest": false,
+                "duration": 4,
+                "type": "quarter",
+                "dots": 0,
+                "pitch": {
+                  "step": "C",
+                  "alter": 0,
+                  "octave": 3,
+                  "syllable": "d"
+                },
+                "tieStart": false,
+                "tieStop": false
+              },
+              {
+                "isRest": false,
+                "duration": 4,
+                "type": "quarter",
+                "dots": 0,
+                "pitch": {
+                  "step": "C",
+                  "alter": 0,
+                  "octave": 3,
+                  "syllable": "d"
+                },
+                "tieStart": false,
+                "tieStop": false
+              },
+              {
+                "isRest": false,
+                "duration": 4,
+                "type": "quarter",
+                "dots": 0,
+                "pitch": {
+                  "step": "C",
+                  "alter": 0,
+                  "octave": 3,
+                  "syllable": "d"
+                },
+                "tieStart": false,
+                "tieStop": false
+              }
+            ]
+          },
+          {
+            "number": 2,
+            "notes": [
+              {
+                "isRest": false,
+                "duration": 4,
+                "type": "quarter",
+                "dots": 0,
+                "pitch": {
+                  "step": "C",
+                  "alter": 0,
+                  "octave": 3,
+                  "syllable": "d"
+                },
+                "tieStart": false,
+                "tieStop": false
+              },
+              {
+                "isRest": false,
+                "duration": 4,
+                "type": "quarter",
+                "dots": 0,
+                "pitch": {
+                  "step": "C",
+                  "alter": 0,
+                  "octave": 3,
+                  "syllable": "d"
+                },
+                "tieStart": false,
+                "tieStop": false
+              },
+              {
+                "isRest": false,
+                "duration": 4,
+                "type": "quarter",
+                "dots": 0,
+                "pitch": {
+                  "step": "C",
+                  "alter": 0,
+                  "octave": 3,
+                  "syllable": "d"
+                },
+                "tieStart": false,
+                "tieStop": false
+              },
+              {
+                "isRest": false,
+                "duration": 4,
+                "type": "quarter",
+                "dots": 0,
+                "pitch": {
+                  "step": "C",
+                  "alter": 0,
+                  "octave": 3,
+                  "syllable": "d"
+                },
+                "tieStart": false,
+                "tieStop": false
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "musicxml": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE score-partwise PUBLIC \"-//Recordare//DTD MusicXML 4.0 Partwise//EN\" \"http://www.musicxml.org/dtds/partwise.dtd\">\n<score-partwise version=\"4.0\">\n  <work>\n    <work-title>Fixture SATB de base</work-title>\n  </work>\n  <part-list>\n    <score-part id=\"P1\">\n      <part-name>Soprano</part-name>\n    </score-part>\n    <score-part id=\"P2\">\n      <part-name>Alto</part-name>\n    </score-part>\n    <score-part id=\"P3\">\n      <part-name>Tenor</part-name>\n    </score-part>\n    <score-part id=\"P4\">\n      <part-name>Bass</part-name>\n    </score-part>\n  </part-list>\n  <part id=\"P1\">\n    <measure number=\"1\">\n      <attributes>\n        <divisions>4</divisions>\n        <key>\n          <fifths>0</fifths>\n        </key>\n        <time>\n          <beats>4</beats>\n          <beat-type>4</beat-type>\n        </time>\n        <clef>\n          <sign>G</sign>\n          <line>2</line>\n        </clef>\n      </attributes>\n      <note>\n        <pitch>\n          <step>C</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>4</duration>\n        <type>quarter</type>\n      </note>\n      <note>\n        <pitch>\n          <step>D</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>4</duration>\n        <type>quarter</type>\n      </note>\n      <note>\n        <pitch>\n          <step>E</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>4</duration>\n        <type>quarter</type>\n      </note>\n      <note>\n        <pitch>\n          <step>F</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>4</duration>\n        <type>quarter</type>\n      </note>\n    </measure>\n    <measure number=\"2\">\n      <note>\n        <pitch>\n          <step>G</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>4</duration>\n        <type>quarter</type>\n      </note>\n      <note>\n        <pitch>\n          <step>A</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>4</duration>\n        <type>quarter</type>\n      </note>\n      <note>\n        <pitch>\n          <step>B</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>4</duration>\n        <type>quarter</type>\n      </note>\n      <note>\n        <pitch>\n          <step>C</step>\n          <octave>5</octave>\n        </pitch>\n        <duration>4</duration>\n        <type>quarter</type>\n      </note>\n    </measure>\n  </part>\n  <part id=\"P2\">\n    <measure number=\"1\">\n      <attributes>\n        <divisions>4</divisions>\n        <key>\n          <fifths>0</fifths>\n        </key>\n        <time>\n          <beats>4</beats>\n          <beat-type>4</beat-type>\n        </time>\n        <clef>\n          <sign>G</sign>\n          <line>2</line>\n        </clef>\n      </attributes>\n      <note>\n        <pitch>\n          <step>A</step>\n          <octave>3</octave>\n        </pitch>\n        <duration>4</duration>\n        <type>quarter</type>\n      </note>\n      <note>\n        <pitch>\n          <step>B</step>\n          <octave>3</octave>\n        </pitch>\n        <duration>4</duration>\n        <type>quarter</type>\n      </note>\n      <note>\n        <pitch>\n          <step>C</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>4</duration>\n        <type>quarter</type>\n      </note>\n      <note>\n        <pitch>\n          <step>D</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>4</duration>\n        <type>quarter</type>\n      </note>\n    </measure>\n    <measure number=\"2\">\n      <note>\n        <pitch>\n          <step>E</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>4</duration>\n        <type>quarter</type>\n      </note>\n      <note>\n        <pitch>\n          <step>F</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>4</duration>\n        <type>quarter</type>\n      </note>\n      <note>\n        <pitch>\n          <step>G</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>4</duration>\n        <type>quarter</type>\n      </note>\n      <note>\n        <pitch>\n          <step>A</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>4</duration>\n        <type>quarter</type>\n      </note>\n    </measure>\n  </part>\n  <part id=\"P3\">\n    <measure number=\"1\">\n      <attributes>\n        <divisions>4</divisions>\n        <key>\n          <fifths>0</fifths>\n        </key>\n        <time>\n          <beats>4</beats>\n          <beat-type>4</beat-type>\n        </time>\n        <clef>\n          <sign>G</sign>\n          <line>2</line>\n        </clef>\n      </attributes>\n      <note>\n        <pitch>\n          <step>F</step>\n          <octave>3</octave>\n        </pitch>\n        <duration>4</duration>\n        <type>quarter</type>\n      </note>\n      <note>\n        <pitch>\n          <step>G</step>\n          <octave>3</octave>\n        </pitch>\n        <duration>4</duration>\n        <type>quarter</type>\n      </note>\n      <note>\n        <pitch>\n          <step>A</step>\n          <octave>3</octave>\n        </pitch>\n        <duration>4</duration>\n        <type>quarter</type>\n      </note>\n      <note>\n        <pitch>\n          <step>B</step>\n          <octave>3</octave>\n        </pitch>\n        <duration>4</duration>\n        <type>quarter</type>\n      </note>\n    </measure>\n    <measure number=\"2\">\n      <note>\n        <pitch>\n          <step>C</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>4</duration>\n        <type>quarter</type>\n      </note>\n      <note>\n        <pitch>\n          <step>D</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>4</duration>\n        <type>quarter</type>\n      </note>\n      <note>\n        <pitch>\n          <step>E</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>4</duration>\n        <type>quarter</type>\n      </note>\n      <note>\n        <pitch>\n          <step>F</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>4</duration>\n        <type>quarter</type>\n      </note>\n    </measure>\n  </part>\n  <part id=\"P4\">\n    <measure number=\"1\">\n      <attributes>\n        <divisions>4</divisions>\n        <key>\n          <fifths>0</fifths>\n        </key>\n        <time>\n          <beats>4</beats>\n          <beat-type>4</beat-type>\n        </time>\n        <clef>\n          <sign>G</sign>\n          <line>2</line>\n        </clef>\n      </attributes>\n      <note>\n        <pitch>\n          <step>C</step>\n          <octave>3</octave>\n        </pitch>\n        <duration>4</duration>\n        <type>quarter</type>\n      </note>\n      <note>\n        <pitch>\n          <step>C</step>\n          <octave>3</octave>\n        </pitch>\n        <duration>4</duration>\n        <type>quarter</type>\n      </note>\n      <note>\n        <pitch>\n          <step>C</step>\n          <octave>3</octave>\n        </pitch>\n        <duration>4</duration>\n        <type>quarter</type>\n      </note>\n      <note>\n        <pitch>\n          <step>C</step>\n          <octave>3</octave>\n        </pitch>\n        <duration>4</duration>\n        <type>quarter</type>\n      </note>\n    </measure>\n    <measure number=\"2\">\n      <note>\n        <pitch>\n          <step>C</step>\n          <octave>3</octave>\n        </pitch>\n        <duration>4</duration>\n        <type>quarter</type>\n      </note>\n      <note>\n        <pitch>\n          <step>C</step>\n          <octave>3</octave>\n        </pitch>\n        <duration>4</duration>\n        <type>quarter</type>\n      </note>\n      <note>\n        <pitch>\n          <step>C</step>\n          <octave>3</octave>\n        </pitch>\n        <duration>4</duration>\n        <type>quarter</type>\n      </note>\n      <note>\n        <pitch>\n          <step>C</step>\n          <octave>3</octave>\n        </pitch>\n        <duration>4</duration>\n        <type>quarter</type>\n      </note>\n    </measure>\n  </part>\n</score-partwise>\n",
+  "warnings": []
+}

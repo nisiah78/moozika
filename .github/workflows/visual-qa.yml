@@ -1,0 +1,50 @@
+name: Visual QA (frontend)
+
+# Régression visuelle Playwright sur le rendu de notation (StaffEditor/
+# SolfaScore). Scopé aux chemins qui touchent réellement ce rendu — ce n'est
+# PAS une porte bloquante systématique comme scripts/quality/gate.py, coûte
+# un build + navigateur, incompatible avec le budget du hook pré-commit.
+# Aucun appel API IA payant ici (niveau 3 = revue manuelle via Claude Code,
+# déclenchée par un développeur, jamais automatique — cf. CLAUDE.md).
+on:
+  pull_request:
+    paths:
+      - "apps/frontend/src/components/StaffEditor.tsx"
+      - "apps/frontend/src/components/SolfaScore.tsx"
+      - "apps/frontend/src/components/ScoreViewer.tsx"
+      - "apps/frontend/src/lib/**"
+      - "apps/frontend/src/app/globals.css"
+      - "apps/frontend/e2e/**"
+      - "apps/frontend/playwright.config.ts"
+
+jobs:
+  visual-regression:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/frontend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: apps/frontend/package-lock.json
+
+      - run: npm ci
+
+      - run: npx playwright install --with-deps chromium
+
+      # Step dédié : une erreur de compilation échoue ici, avec un log clair —
+      # jamais noyée dans le timeout générique du webServer Playwright.
+      - run: npm run build
+
+      - run: npm run test:e2e
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: playwright-report
+          path: apps/frontend/e2e-report/
+          retention-days: 14
