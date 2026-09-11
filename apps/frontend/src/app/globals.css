@@ -523,6 +523,13 @@
   --solfa-sep-w: 1.2rem;     /* largeur d'un séparateur : ou ! */
   --solfa-font-size: 0.9rem;
   --solfa-line-h: 1.5rem;
+  /* Taille de police de la rangée paroles — SÉPARÉE de `--solfa-font-size`
+     (notes) car les deux varient indépendamment (voir le bloc
+     `max-width: 640px` plus bas). Un `calc(0.78rem * scale)` en dur côté TSX
+     (rétrécissement local d'un mot dense, voir `beatInputFontScale`)
+     écraserait sinon la valeur mobile — le style inline gagne toujours sur
+     une media query sans `!important`. */
+  --solfa-lyric-font-size: 0.78rem;
 
   background: var(--solfa-paper);
   color: var(--solfa-ink);
@@ -1710,7 +1717,7 @@
   width: 0;                 /* le flex s'en charge */
   padding: 0.1rem 0.15rem;
   font-family: inherit;
-  font-size: 0.78rem;
+  font-size: var(--solfa-lyric-font-size);
   line-height: 1.4;
   color: var(--solfa-ink);
   background: transparent;
@@ -1773,8 +1780,8 @@
     font-size: 1.1rem;
   }
 
-  .solfa-lyric-input {
-    font-size: 0.68rem;
+  .solfa-score {
+    --solfa-lyric-font-size: 0.68rem;
   }
 }
 

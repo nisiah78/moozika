@@ -465,6 +465,7 @@ const SolfaBeatInput = memo(function SolfaBeatInput({
   onDeletePull,
   onNavigate,
   readOnly,
+  fontShrinkStart,
 }: {
   cellKey: string;
   committedValue: string;
@@ -475,6 +476,11 @@ const SolfaBeatInput = memo(function SolfaBeatInput({
   voiceName: string;
   measureAbs: number;
   beatIndex: number;
+  /** Seuil de rétrécissement de police (voir `computeBeatFlexGrow` /
+   * `BeatDensityGrid.fontShrinkStart`) — non fourni pour un temps triolet
+   * (hors périmètre du calcul de densité), `beatInputFontScale` retombe
+   * alors sur son seuil généreux par défaut. */
+  fontShrinkStart?: number;
   onDraft: (key: string, value: string) => void;
   onCommit: (voiceName: string, measureAbs: number, beatIndex: number, value: string) => void;
   onSpaceShift: (
@@ -520,7 +526,7 @@ const SolfaBeatInput = memo(function SolfaBeatInput({
   // colonne (voir `growAt` / `computeBeatFlexGrow`) plafonne, donc au-delà
   // d'un certain point la police rétrécit LOCALEMENT — n'affecte que ce
   // champ, jamais la largeur de sa cellule (aucun désalignement possible).
-  const fontScale = beatInputFontScale(draft.length);
+  const fontScale = beatInputFontScale(draft.length, fontShrinkStart);
 
   return (
     <input
@@ -725,7 +731,7 @@ const SolfaSystemBlock = memo(function SolfaSystemBlock({
      rangées du système (nuances, chaque voix, chaque ligne de paroles) — voir
      le commentaire de section dans solfaScore.ts. Recalculée seulement quand
      le contenu qui la détermine change (saisie de note ou de parole). */
-  const beatGrow = useMemo(
+  const beatDensity = useMemo(
     () =>
       computeBeatFlexGrow(system, {
         cellOverrides,
@@ -735,7 +741,9 @@ const SolfaSystemBlock = memo(function SolfaSystemBlock({
       }),
     [system, cellOverrides, lyricsLines, voiceLyricsLines, voiceModel],
   );
-  const growAt = (mi: number, bi: number): number => beatGrow[mi]?.[bi] ?? 1;
+  const growAt = (mi: number, bi: number): number => beatDensity.grow[mi]?.[bi] ?? 1;
+  const fontShrinkStartAt = (mi: number, bi: number): number | undefined =>
+    beatDensity.fontShrinkStart[mi]?.[bi];
 
   return (
     <div className="solfa-system">
@@ -1023,6 +1031,7 @@ const SolfaSystemBlock = memo(function SolfaSystemBlock({
                                 voiceName={voice.name}
                                 measureAbs={measureAbs}
                                 beatIndex={bi}
+                                fontShrinkStart={fontShrinkStartAt(mi, bi)}
                                 onDraft={onBeatDraft}
                                 onCommit={onBeatCommit}
                                 onSpaceShift={onSpaceShift}
@@ -1109,7 +1118,7 @@ const SolfaSystemBlock = memo(function SolfaSystemBlock({
                         <span className="solfa-bar solfa-bar--ghost">|</span>
                         {Array.from({ length: B }, (_, bi) => {
                           const word = line.words[`${measureAbs}-${bi}`] ?? "";
-                          const wordFontScale = beatInputFontScale(word.length);
+                          const wordFontScale = beatInputFontScale(word.length, fontShrinkStartAt(mi, bi));
                           return (
                           <Fragment key={bi}>
                             <span
@@ -1124,7 +1133,7 @@ const SolfaSystemBlock = memo(function SolfaSystemBlock({
                                   value={word}
                                   style={
                                     wordFontScale !== 1
-                                      ? { fontSize: `calc(0.78rem * ${wordFontScale})` }
+                                      ? { fontSize: `calc(var(--solfa-lyric-font-size) * ${wordFontScale})` }
                                       : undefined
                                   }
                                   onChange={(e) =>
@@ -1238,7 +1247,7 @@ const SolfaSystemBlock = memo(function SolfaSystemBlock({
                   <span className="solfa-bar solfa-bar--ghost">|</span>
                   {Array.from({ length: B }, (_, bi) => {
                     const word = lineLyrics[`${measureAbs}-${bi}`] ?? "";
-                    const wordFontScale = beatInputFontScale(word.length);
+                    const wordFontScale = beatInputFontScale(word.length, fontShrinkStartAt(mi, bi));
                     return (
                     <Fragment key={bi}>
                       <span className="solfa-beat-group" style={{ flexGrow: growAt(mi, bi) }}>
@@ -1249,7 +1258,7 @@ const SolfaSystemBlock = memo(function SolfaSystemBlock({
                           value={word}
                           style={
                             wordFontScale !== 1
-                              ? { fontSize: `calc(0.78rem * ${wordFontScale})` }
+                              ? { fontSize: `calc(var(--solfa-lyric-font-size) * ${wordFontScale})` }
                               : undefined
                           }
                           onChange={(e) =>

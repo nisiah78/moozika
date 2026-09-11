@@ -218,24 +218,54 @@ const DENSE_BEAT_THRESHOLD = 4;
  * autres cellules de la mesure. */
 const DENSE_BEAT_MAX_GROW = 3.5;
 
-/** Longueur au-delà de laquelle le grandissement de colonne seul (plafonné
- * ci-dessus) ne suffit plus à tout montrer : `beatInputFontScale` prend le
- * relais pour cette cellule précise (pas de mirroring nécessaire : la police
- * ne change que l'affichage DANS la cellule, jamais sa largeur). */
-const FONT_SHRINK_START = 9;
+/** Seuil de rétrécissement de police « généreux », utilisé quand la cellule
+ * a réellement gagné de la largeur relative dans sa mesure (voir `benefited`
+ * dans `computeBeatFlexGrow` ci-dessous) : le grandissement de colonne a
+ * déjà fait le plus gros du travail, la police n'a besoin de céder qu'au-delà
+ * de ça. */
+const FONT_SHRINK_START_GENEROUS = 9;
+
+/** Seuil « serré » — même valeur que `DENSE_BEAT_THRESHOLD`, le seuil à
+ * partir duquel une cellule serait candidate au grandissement : utilisé
+ * quand ce grandissement n'a apporté AUCUN gain relatif (mesure où tous les
+ * temps sont également denses, cf. point 3 de la revue ST2 — le
+ * flex-grow de chacun grandit bien, mais TOUS pareil, donc leur part
+ * relative dans la mesure ne change pas). Sans ce repli, une telle mesure
+ * restait rognée à l'identique avant/après le fix.
+ *
+ * LIMITE CONNUE ET ASSUMÉE (mesurée en navigateur réel, revue ST2 point 3) :
+ * ce repli RÉDUIT le rognage sans l'ÉLIMINER pour ce cas précis. Mesuré à
+ * 748px et 948px de largeur de contenu (6 temps de 8 caractères chacun,
+ * `--solfa-font-size` réduit par `.solfa-score--dense-measure`) : l'excès de
+ * largeur passe de ~29-40px à ~13-24px (−40 à −55 %), jamais à 0. Cause
+ * structurelle, pas un oubli : `.solfa-measure` garde `flex:1` (largeur de
+ * mesure fixe, cf. commentaire de section) et `FONT_SHRINK_FLOOR` plafonne
+ * le rétrécissement à une taille encore lisible — descendre plus bas
+ * éliminerait le rognage mais rendrait le texte illisible. Éliminer
+ * complètement ce cas demanderait soit de laisser la MESURE elle-même
+ * grandir (désaligne les barres entre mesures, l'invariant que ce fix
+ * préserve précisément), soit un débordement visuel contrôlé — hors budget
+ * de cette tâche, à traiter séparément si demandé. */
+const FONT_SHRINK_START_TIGHT = DENSE_BEAT_THRESHOLD;
+
 const FONT_SHRINK_FLOOR = 0.7;
+
+/** Exposé pour les cellules hors du calcul de densité (triolets, cf.
+ * `voiceTriplets`) : elles gardent le seuil généreux par défaut. */
+export const DEFAULT_FONT_SHRINK_START = FONT_SHRINK_START_GENEROUS;
 
 /**
  * flex-grow CSS d'une colonne (temps) d'après la longueur de son contenu le
  * plus dense. En dessous du seuil : 1, la cellule garde exactement la même
- * largeur qu'aujourd'hui. Au-delà, elle grandit au détriment de ses
- * voisines de la même mesure (le total de la mesure ne change pas, cf.
+ * largeur qu'aujourd'hui. Au-delà, elle grandit PROPORTIONNELLEMENT à son
+ * excès de longueur (et non plus par une pente arbitraire, cf. revue ST2
+ * point 2 : une pente `1 + extra * 0.45` sur-allouait la cellule dense et
+ * rognait des voisines qui ne l'étaient pas avant ce fix), au détriment de
+ * ses voisines de la même mesure (le total de la mesure ne change pas, cf.
  * commentaire de section) — plafonné pour rester lisible.
  */
 export function beatCellFlexGrow(contentLength: number): number {
-  if (contentLength <= DENSE_BEAT_THRESHOLD) return 1;
-  const extra = contentLength - DENSE_BEAT_THRESHOLD;
-  return Math.min(DENSE_BEAT_MAX_GROW, 1 + extra * 0.45);
+  return Math.min(DENSE_BEAT_MAX_GROW, Math.max(1, contentLength / DENSE_BEAT_THRESHOLD));
 }
 
 /**
@@ -243,10 +273,18 @@ export function beatCellFlexGrow(contentLength: number): number {
  * PROPRE dépasse ce que le grandissement de colonne peut raisonnablement
  * absorber. Purement local à la cellule : n'affecte pas la largeur, donc pas
  * de désalignement possible avec les autres rangées.
+ *
+ * `shrinkStart` (par défaut `FONT_SHRINK_START_GENEROUS`) vient de
+ * `computeBeatFlexGrow` : `FONT_SHRINK_START_TIGHT` quand le grandissement
+ * de colonne de cette cellule n'a apporté aucun gain relatif (voir
+ * `benefitedFromGrow`), `FONT_SHRINK_START_GENEROUS` sinon.
  */
-export function beatInputFontScale(contentLength: number): number {
-  if (contentLength <= FONT_SHRINK_START) return 1;
-  const extra = contentLength - FONT_SHRINK_START;
+export function beatInputFontScale(
+  contentLength: number,
+  shrinkStart: number = FONT_SHRINK_START_GENEROUS,
+): number {
+  if (contentLength <= shrinkStart) return 1;
+  const extra = contentLength - shrinkStart;
   return Math.max(FONT_SHRINK_FLOOR, 1 - extra * 0.06);
 }
 
@@ -257,7 +295,14 @@ export function beatInputFontScale(contentLength: number): number {
 type VoiceLyricsWords = { words: Record<string, string> };
 
 export interface BeatDensityOptions {
-  /** Overrides de saisie en cours (drafts non encore commités). */
+  /** État (`useState`) des cellules commitées sans reconstruction du modèle
+   * (1 cellule à la fois) — PAS les drafts en cours de frappe, qui vivent
+   * dans `beatDraftsRef` (un `ref`, sans re-render, cf. `SolfaScore.tsx`).
+   * Conséquence fonctionnelle : la colonne ne s'élargit PAS pendant la
+   * frappe, seulement une fois la cellule commitée (`onBlur`/Enter) — seul
+   * le rétrécissement de police réagit en direct (`beatInputFontScale` lit
+   * `draft.length` dans `SolfaBeatInput`), et seulement au-delà de son
+   * propre seuil. */
   cellOverrides?: Record<string, string>;
   /** Couplets généraux (rangée « paroles » commune à tout le système). */
   lyricsLines?: Record<string, string>[];
@@ -272,33 +317,53 @@ export interface BeatDensityOptions {
   voiceTriplets?: (voiceName: string) => TripletMark[] | undefined;
 }
 
+export interface BeatDensityGrid {
+  /** flex-grow par (mesure, temps) — voir le commentaire de section. */
+  grow: number[][];
+  /** Seuil de rétrécissement de police (`beatInputFontScale`) par (mesure,
+   * temps) — `FONT_SHRINK_START_TIGHT` quand le grandissement de cette
+   * colonne n'a apporté aucun gain relatif (mesure uniformément dense, cf.
+   * point 3 de la revue ST2), `FONT_SHRINK_START_GENEROUS` sinon. */
+  fontShrinkStart: number[][];
+}
+
 /**
- * flex-grow par (mesure, temps) d'un système entier — UNE SEULE grille,
- * calculée une fois puis appliquée identiquement à `.solfa-beat-group` /
- * `.solfa-beat-group--meta` de chaque rangée (voir le commentaire de
- * section). `system.colWidths` (longueur des notes seules, figée au moment
- * du dernier parse) ne convient pas ici : il faut la longueur ACTUELLE
- * (overrides de saisie compris) et les paroles, absentes de `colWidths`.
+ * flex-grow (+ seuil de rétrécissement de police) par (mesure, temps) d'un
+ * système entier — UNE SEULE grille, calculée une fois puis appliquée
+ * identiquement à `.solfa-beat-group` / `.solfa-beat-group--meta` de chaque
+ * rangée (voir le commentaire de section). `system.colWidths` (longueur des
+ * notes seules, figée au moment du dernier parse) ne convient pas ici : il
+ * faut la longueur ACTUELLE (overrides de saisie compris) et les paroles,
+ * absentes de `colWidths`.
  */
 export function computeBeatFlexGrow(
   system: SolfaSystem,
   options: BeatDensityOptions = {},
-): number[][] {
+): BeatDensityGrid {
   const { cellOverrides = {}, lyricsLines = [], voiceLyricsLines = {}, voiceTriplets } = options;
   const startMeasureAbs = system.startNumber - 1;
   const primary = system.voices[0];
-  if (!primary) return [];
+  if (!primary) return { grow: [], fontShrinkStart: [] };
 
-  return primary.measures.map((measure, mi) => {
+  const grow: number[][] = [];
+  const fontShrinkStart: number[][] = [];
+
+  primary.measures.forEach((measure, mi) => {
     const measureAbs = startMeasureAbs + mi;
     const beatCount = measure.beats.length;
-    return Array.from({ length: beatCount }, (_, bi) => {
-      const tripletHere =
+    const tripletHere: boolean[] = [];
+    const maxLenRow: number[] = [];
+    const growRow = Array.from({ length: beatCount }, (_, bi) => {
+      const isTriplet =
         voiceTriplets != null &&
         system.voices.some(
           (voice) => tripletRoleAt(voiceTriplets(voice.name), measureAbs, bi) != null,
         );
-      if (tripletHere) return 1;
+      tripletHere.push(isTriplet);
+      if (isTriplet) {
+        maxLenRow.push(0);
+        return 1;
+      }
 
       let maxLen = 0;
       for (const voice of system.voices) {
@@ -318,7 +383,32 @@ export function computeBeatFlexGrow(
           if (text && text.length > maxLen) maxLen = text.length;
         }
       }
+      maxLenRow.push(maxLen);
       return beatCellFlexGrow(maxLen);
     });
+
+    // Gain relatif = a-t-elle réellement pris de la largeur à au moins une
+    // voisine de sa mesure (hors temps triolet, jamais candidats) ? Si TOUS
+    // les temps non-triolet de la mesure ont le même flex-grow (mesure
+    // uniformément dense), aucun n'a de gain relatif malgré un flex-grow > 1
+    // chacun — le seuil de police doit alors être serré pour compenser. Une
+    // cellule dont le contenu ne dépasse même pas `DENSE_BEAT_THRESHOLD`
+    // n'est de toute façon jamais candidate au rétrécissement (son contenu
+    // est court) : elle garde le seuil généreux par défaut, sans conséquence.
+    const nonTripletGrows = growRow.filter((_, bi) => !tripletHere[bi]);
+    const minGrow = nonTripletGrows.length > 0 ? Math.min(...nonTripletGrows) : 1;
+
+    grow.push(growRow);
+    fontShrinkStart.push(
+      growRow.map((g, bi) => {
+        const isDenseCandidate = !tripletHere[bi] && maxLenRow[bi] > DENSE_BEAT_THRESHOLD;
+        const benefited = g > minGrow + 1e-9;
+        return isDenseCandidate && !benefited
+          ? FONT_SHRINK_START_TIGHT
+          : FONT_SHRINK_START_GENEROUS;
+      }),
+    );
   });
+
+  return { grow, fontShrinkStart };
 }

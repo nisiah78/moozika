@@ -107,18 +107,24 @@ assert.equal(sixFourSystems[1].startNumber, 4);
 // En dessous du seuil : flex-grow inchangé (1), comportement actuel préservé.
 assert.equal(beatCellFlexGrow(1), 1);
 assert.equal(beatCellFlexGrow(4), 1);
-// Au-delà : grandit avec la longueur, plafonné.
-assert.ok(beatCellFlexGrow(5) > 1);
+// Au-delà : PROPORTIONNEL à la longueur (revue ST2 point 2 — une pente fixe
+// sur-allouait la cellule dense et rognait des voisines qui ne l'étaient pas
+// avant ce fix), plafonné.
+assert.equal(beatCellFlexGrow(8), 2, "proportionnel : 8 = 2x le seuil (4) → flex-grow 2");
 assert.ok(beatCellFlexGrow(9) < beatCellFlexGrow(20), "grandit avec la longueur, sous le plafond");
-assert.equal(beatCellFlexGrow(20), beatCellFlexGrow(100), "plafonné au-delà d'une certaine longueur");
+assert.equal(beatCellFlexGrow(14), beatCellFlexGrow(100), "plafonné au-delà d'une certaine longueur");
 
-// En dessous du seuil : police inchangée (1).
+// Seuil par défaut (généreux, cellule qui a un gain relatif dans sa mesure) :
+// police inchangée (1) jusqu'à 9 caractères, rétrécit ensuite.
 assert.equal(beatInputFontScale(1), 1);
 assert.equal(beatInputFontScale(9), 1);
-// Au-delà : rétrécit, jusqu'à un plancher lisible.
 assert.ok(beatInputFontScale(12) < 1);
 assert.ok(beatInputFontScale(12) >= 0.7);
 assert.equal(beatInputFontScale(14), beatInputFontScale(50), "plancher de lisibilité");
+// Seuil explicite (serré, cf. `fontShrinkStart` de `computeBeatFlexGrow`) :
+// rétrécit dès que le contenu dépasse ce seuil, quel qu'il soit.
+assert.equal(beatInputFontScale(4, 4), 1);
+assert.ok(beatInputFontScale(8, 4) < 1, "seuil serré : rétrécit déjà à 8 caractères");
 
 const denseModel: VoiceModel = {
   tonic: "C",
@@ -151,38 +157,70 @@ const denseResult: ScoreResult = {
 
 const [denseSystem] = buildSolfaSystems(denseResult, 4);
 
-// Mesure normale : toutes les colonnes gardent flex-grow: 1.
-assert.deepEqual(computeBeatFlexGrow(denseSystem)[0], [1, 1, 1, 1]);
+// Mesure normale : toutes les colonnes gardent flex-grow: 1, seuil de
+// police généreux par défaut (aucune n'est dense, donc rien ne devrait
+// jamais rétrécir avant 9 caractères de toute façon).
+assert.deepEqual(computeBeatFlexGrow(denseSystem).grow[0], [1, 1, 1, 1]);
+assert.deepEqual(computeBeatFlexGrow(denseSystem).fontShrinkStart[0], [9, 9, 9, 9]);
 // Mesure dense : seules les colonnes réellement denses grandissent, les
 // autres (` s `, ` l `) restent à 1 — la cellule dense grandit AU DÉTRIMENT
-// de ses voisines de la même mesure, pas de tout le système.
-const denseRow = computeBeatFlexGrow(denseSystem)[1];
+// de ses voisines de la même mesure, pas de tout le système. Ayant un gain
+// relatif réel (elle a pris de la largeur à ses voisines), elle garde le
+// seuil de police généreux.
+const denseGrid = computeBeatFlexGrow(denseSystem);
+const denseRow = denseGrid.grow[1];
 assert.equal(denseRow[0], 1);
 assert.ok(denseRow[1] > 1, "m,m,.m,m, doit grandir");
 assert.equal(denseRow[2], 1);
 assert.ok(denseRow[3] > 1, "d'd'.d'd' doit grandir");
+assert.deepEqual(denseGrid.fontShrinkStart[1], [9, 9, 9, 9], "gain relatif réel → seuil généreux");
 
 // Un mot de paroles long fait grandir SA colonne même si la note, elle, est
 // courte — et inversement, une colonne sans parole associée à une note dense
 // grandit quand même (mirroring notes → paroles, cf. docs/task.md #2/#3).
 const growWithLyrics = computeBeatFlexGrow(denseSystem, {
   lyricsLines: [{ "0-0": "drakidrahalahikelinareto" }],
-})[0];
+}).grow[0];
 assert.ok(growWithLyrics[0] > 1, "un mot de paroles long fait grandir sa colonne");
 assert.equal(growWithLyrics[1], 1, "les colonnes voisines ne bougent pas");
 
 // Les overrides de saisie en cours (drafts) priment sur le texte commité.
 const growWithOverride = computeBeatFlexGrow(denseSystem, {
   cellOverrides: { "Soprano::0::2": "m,m,.m,m,.m,m," },
-})[0];
+}).grow[0];
 assert.ok(growWithOverride[2] > 1, "un override dense fait grandir sa colonne");
 
 // Un temps couvert par un triolet garde flex-grow: 1 (périmètre exclu, voir
-// le commentaire de BeatDensityOptions.voiceTriplets).
+// le commentaire de BeatDensityOptions.voiceTriplets) et le seuil de police
+// généreux par défaut (pas de désavantage pour un triolet).
 const triplets: TripletMark[] = [{ id: "t1", startMeasure: 1, startBeat: 1, spanBeats: 1 }];
-const growWithTriplet = computeBeatFlexGrow(denseSystem, {
+const gridWithTriplet = computeBeatFlexGrow(denseSystem, {
   voiceTriplets: () => triplets,
-})[1];
-assert.equal(growWithTriplet[1], 1, "temps triolet exclu du grandissement même si dense");
+});
+assert.equal(gridWithTriplet.grow[1][1], 1, "temps triolet exclu du grandissement même si dense");
+assert.equal(gridWithTriplet.fontShrinkStart[1][1], 9, "temps triolet : seuil généreux malgré l'exclusion");
+
+// Mesure UNIFORMÉMENT dense (docs/task.md #3, ex. `d,r,m,f,` : 4 temps de
+// 8 caractères chacun) : le grandissement de colonne ne profite à AUCUN
+// temps par rapport à ses voisins (tous grandissent pareil), donc AUCUN gain
+// relatif réel — le seuil de police doit basculer en mode serré pour que la
+// police compense, plutôt que de laisser la mesure rognée à l'identique.
+const uniformDenseResult: ScoreResult = {
+  ...denseResult,
+  voices: [
+    { name: "Soprano", notation: "d,r,m,f, : d,r,m,f, : d,r,m,f, : d,r,m,f,", model: denseModel },
+  ],
+};
+const [uniformDenseSystem] = buildSolfaSystems(uniformDenseResult, 4);
+const uniformGrid = computeBeatFlexGrow(uniformDenseSystem);
+assert.deepEqual(
+  uniformGrid.fontShrinkStart[0],
+  [4, 4, 4, 4],
+  "mesure uniformément dense : aucun gain relatif → seuil serré partout",
+);
+// Le grandissement de colonne, lui, grandit bien (comportement inchangé) —
+// c'est justement parce qu'il ne suffit PAS ici (identique pour tous) que le
+// seuil de police doit compenser.
+assert.ok(uniformGrid.grow[0].every((g) => g > 1));
 
 console.log("solfaScore.test.ts: ok");
