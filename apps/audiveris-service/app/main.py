@@ -261,28 +261,51 @@ def _recognize_book(
     pdf_path: Path, tmp: Path, cancel: Optional[threading.Event] = None,
 ) -> tuple[bytes, dict]:
     """PDF → (MusicXML, meta). Voie principale : split PDF par page + fusion
-    (récupère les mesures perdues à l'assemblage du book Audiveris). Repli : book
-    PDF brut entier. ``meta`` dit quelle voie a servi et pourquoi (diagnostic)."""
+    (récupère les mesures perdues à l'assemblage du book Audiveris).
+
+    Une page qui fait planter Audiveris (bug interne du moteur, ex. accolades
+    imbriquées sur une page dense) est ISOLÉE : on la saute et on fusionne les
+    pages restantes plutôt que d'abandonner toute la partition. Avant ce
+    correctif, l'échec d'UNE SEULE page faisait replier sur le PDF entier, qui
+    replantait à l'identique sur cette même page et perdait TOUTES les pages
+    déjà reconnues (diagnostiqué sur IMSLP423913-PMLP158747-nma_20_243_260.pdf :
+    17/18 pages OK, 1 page en échec faisait échouer les 18). Le repli
+    « single-raw-pdf » ne sert donc plus qu'au cas où AUCUNE page n'a abouti.
+    ``meta`` dit quelle voie a servi, pourquoi, et quelles pages ont échoué."""
     meta: dict = {"merge_enabled": bool(_MERGE_PAGES)}
     if _MERGE_PAGES:
         pages = _render_pages(pdf_path, tmp / "pages")
         meta["rendered_pages"] = len(pages)
         if len(pages) > 1:
-            try:
-                xmls = []
-                for k, pg in enumerate(pages):
-                    # Entre deux pages : le seul endroit ou l'on peut s'arreter sans
-                    # attendre la fin d'un run. Borne le gaspillage a UNE page.
-                    _check(cancel)
+            xmls: List[str] = []
+            failed_pages: List[dict] = []
+            for k, pg in enumerate(pages):
+                # Entre deux pages : le seul endroit ou l'on peut s'arreter sans
+                # attendre la fin d'un run. Borne le gaspillage a UNE page.
+                _check(cancel)
+                try:
                     xmls.append(
                         _audiveris_one(pg, tmp / f"out_p{k + 1}", cancel=cancel)
                         .decode("utf-8", "replace")
                     )
+                except (RuntimeError, ValueError, ET.ParseError,
+                        subprocess.TimeoutExpired) as exc:
+                    failed_pages.append({
+                        "page": k + 1,
+                        "reason": f"{type(exc).__name__}: {exc}"[:300],
+                    })
+            if xmls:
                 meta["method"] = "per-page-merge"
-                return merge_musicxml(xmls).encode("utf-8"), meta
-            except (RuntimeError, ValueError, ET.ParseError,
-                    subprocess.TimeoutExpired) as exc:
-                meta["fallback_reason"] = f"{type(exc).__name__}: {exc}"[:300]
+                if failed_pages:
+                    meta["failed_pages"] = failed_pages
+                try:
+                    return merge_musicxml(xmls).encode("utf-8"), meta
+                except (ValueError, ET.ParseError) as exc:
+                    meta["fallback_reason"] = f"{type(exc).__name__}: {exc}"[:300]
+            else:
+                meta["fallback_reason"] = (
+                    f"toutes les pages ont échoué : {failed_pages}"[:300]
+                )
         else:
             meta["fallback_reason"] = f"rendered_pages={len(pages)} (pypdf?)"
 

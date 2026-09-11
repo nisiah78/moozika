@@ -81,7 +81,9 @@ def _audiveris_available() -> bool:
     return shutil.which(os.environ.get("AUDIVERIS_BIN", "Audiveris")) is not None
 
 
-def _call_audiveris_http(data: bytes, filename: str, is_cancelled: CancelFn = None) -> str:
+def _call_audiveris_http(
+    data: bytes, filename: str, is_cancelled: CancelFn = None,
+) -> "tuple[str, dict]":
     """POST multipart vers audiveris-service → musicxml text.
 
     Utilise ``http.client`` et non ``urllib.request.urlopen`` pour UNE raison :
@@ -178,10 +180,10 @@ def _call_audiveris_http(data: bytes, filename: str, is_cancelled: CancelFn = No
     musicxml = payload.get("musicxml")
     if not musicxml:
         raise StaffRecognizeError("Audiveris n'a renvoyé aucun MusicXML")
-    return musicxml
+    return musicxml, payload.get("meta") or {}
 
 
-def _call_audiveris_local(data: bytes, filename: str) -> str:
+def _call_audiveris_local(data: bytes, filename: str) -> "tuple[str, dict]":
     """Subprocess Audiveris local (dev hors Docker)."""
     bin_path = shutil.which(os.environ.get("AUDIVERIS_BIN", "Audiveris"))
     if not bin_path:
@@ -218,12 +220,18 @@ def _call_audiveris_local(data: bytes, filename: str) -> str:
                 if found[0].suffix.lower() == ".mxl":
                     from ..solfa.from_musicxml import _unzip_mxl  # noqa: SLF001
                     raw = _unzip_mxl(raw)
-                return raw.decode("utf-8", errors="replace")
+                return raw.decode("utf-8", errors="replace"), {}
         raise StaffRecognizeError("Audiveris n'a produit aucun MusicXML")
 
 
-def _fetch_musicxml(data: bytes, filename: str, is_cancelled: CancelFn = None) -> str:
-    """Appelle Audiveris (HTTP ou local) et renvoie le MusicXML texte."""
+def _fetch_musicxml(
+    data: bytes, filename: str, is_cancelled: CancelFn = None,
+) -> "tuple[str, dict]":
+    """Appelle Audiveris (HTTP ou local) et renvoie (MusicXML texte, meta).
+
+    ``meta`` (HTTP uniquement) peut porter ``failed_pages`` : les pages qu'
+    audiveris-service a dû sauter (bug interne du moteur sur cette page précise)
+    tout en fusionnant les autres — cf. ``_recognize_book`` côté service."""
     url = _audiveris_url()
     if url and _audiveris_available():
         try:
@@ -240,11 +248,30 @@ def _fetch_musicxml(data: bytes, filename: str, is_cancelled: CancelFn = None) -
     )
 
 
+def _failed_pages_warning(meta: dict) -> "str | None":
+    """Message utilisateur si audiveris-service a dû sauter des pages (bug moteur
+    isolé) — cf. docstring de ``_fetch_musicxml``. None si aucune page sautée."""
+    failed = meta.get("failed_pages") or []
+    if not failed:
+        return None
+    total = meta.get("rendered_pages", "?")
+    numbers = ", ".join(str(f["page"]) for f in failed)
+    return (
+        f"[audiveris] page(s) {numbers} sur {total} non reconnue(s) — échec interne "
+        "du moteur Audiveris sur cette mise en page précise (pas un réglage de "
+        "qualité). Mesures manquantes à cet endroit : à reconstruire manuellement."
+    )
+
+
 def staff_pdf_to_musicxml(data: bytes, filename: str = "score.pdf") -> Tuple[str, List[str]]:
     """PDF portée → texte MusicXML + avertissements du lecteur sol-fa."""
-    xml = _fetch_musicxml(data, filename)
+    xml, meta = _fetch_musicxml(data, filename)
     result = read_musicxml(xml, quantize_rhythm=True)
-    return xml, result.warnings
+    warnings = list(result.warnings)
+    warning = _failed_pages_warning(meta)
+    if warning:
+        warnings.append(warning)
+    return xml, warnings
 
 
 def staff_pdf_to_score(
@@ -276,7 +303,7 @@ def staff_pdf_to_score(
         pct=20,
         message="Reconnaissance portée (Audiveris)…",
     )
-    musicxml = _fetch_musicxml(data, filename, is_cancelled=is_cancelled)
+    musicxml, meta = _fetch_musicxml(data, filename, is_cancelled=is_cancelled)
     progress(
         on_progress,
         phase="convert",
@@ -290,6 +317,9 @@ def staff_pdf_to_score(
         raise StaffRecognizeError("MusicXML Audiveris sans voix exploitable")
 
     warnings = list(result.warnings)
+    failed_warning = _failed_pages_warning(meta)
+    if failed_warning:
+        warnings.append(failed_warning)
     models = consolidate_omr_voices(result.models, warnings=warnings)
     # Mètre d'OUVERTURE affiché = celui de la 1re mesure (model.beats, posé par
     # from_musicxml), PAS le prédominant : sur une pièce à mètre variable (jubilate
