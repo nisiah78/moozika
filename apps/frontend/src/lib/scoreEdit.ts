@@ -175,6 +175,22 @@ export function rebuildVoiceNotation(
     .join(" | ");
 }
 
+/** Vide UNE mesure de notation (garde le préfixe de métrique éventuel, vide
+ * les cellules entre séparateurs `:`/`!`). Brique commune à `blankNotationLike`
+ * (toute la voix) et `blankNotationRange` (une plage seulement). */
+function blankMeasureText(t: string): string {
+  const pm = t.match(/^\(([^)]*)\)\s*/);
+  const prefix = pm ? pm[0] : "";
+  const body = pm ? t.slice(pm[0].length) : t;
+  const blanked = body
+    .split(/([:!])/)
+    .map((tok) => (tok === ":" || tok === "!" ? tok : ""))
+    .join(" ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return (prefix + blanked).trim();
+}
+
 /**
  * Vide les cellules d'une notation en conservant sa structure (nombre de
  * mesures, de temps, séparateurs `:`/`!`, préfixes de métrique). Sert à donner
@@ -185,20 +201,132 @@ export function blankNotationLike(notation: string): string {
     .split("|")
     .map((m) => {
       const t = m.trim();
-      if (!t) return "";
-      const pm = t.match(/^\(([^)]*)\)\s*/);
-      const prefix = pm ? pm[0] : "";
-      const body = pm ? t.slice(pm[0].length) : t;
-      const blanked = body
-        .split(/([:!])/)
-        .map((tok) => (tok === ":" || tok === "!" ? tok : ""))
-        .join(" ")
-        .replace(/\s+/g, " ")
-        .trim();
-      return (prefix + blanked).trim();
+      return t ? blankMeasureText(t) : "";
     })
     .filter(Boolean)
     .join(" | ");
+}
+
+/** Comme `blankNotationLike`, mais uniquement pour les mesures (0-based,
+ * absolues) de `[fromMeasureAbs, toMeasureAbsExclusive)` — les autres sont
+ * laissées intactes. Sert à « vider » une voix sur une plage précise (un
+ * système) sans toucher au reste de la partition. */
+function blankNotationRange(
+  notation: string,
+  fromMeasureAbs: number,
+  toMeasureAbsExclusive: number,
+): string {
+  return notation
+    .split("|")
+    .map((m, mi) => {
+      const t = m.trim();
+      if (!t) return "";
+      if (mi < fromMeasureAbs || mi >= toMeasureAbsExclusive) return t;
+      return blankMeasureText(t);
+    })
+    .filter(Boolean)
+    .join(" | ");
+}
+
+/** Remplace par des silences réels (modèle ET notation texte) les mesures
+ * `[fromMeasureAbs, toMeasureAbsExclusive)` d'une voix, mutée en place. Les
+ * autres champs de la mesure (métrique, armure, directions…) sont préservés. */
+function blankMeasuresInRange(
+  voice: Voice,
+  fromMeasureAbs: number,
+  toMeasureAbsExclusive: number,
+): void {
+  voice.model.measures = voice.model.measures.map((m, mi) => {
+    if (mi < fromMeasureAbs || mi >= toMeasureAbsExclusive) return m;
+    return {
+      ...m,
+      notes: m.notes.map((n) => ({
+        ...n,
+        isRest: true,
+        pitch: null,
+        tieStart: false,
+        tieStop: false,
+      })),
+    };
+  });
+  voice.notation = blankNotationRange(voice.notation, fromMeasureAbs, toMeasureAbsExclusive);
+}
+
+/**
+ * Supprime une voix pour UN SEUL système : ses mesures dans
+ * `[fromMeasureAbs, toMeasureAbsExclusive)` deviennent des silences réels,
+ * le reste de la partition (avant/après) n'est pas touché. La voix reste
+ * visible (ligne silencieuse) ailleurs dans la partition.
+ */
+export function silenceVoiceRange(
+  score: ScoreResult,
+  voiceName: string,
+  fromMeasureAbs: number,
+  toMeasureAbsExclusive: number,
+): ScoreResult {
+  const next = cloneScore(score);
+  const vi = next.voices.findIndex((v) => v.name === voiceName);
+  if (vi < 0) return score;
+  const voice = next.voices[vi];
+  if (isPercussionVoice(voice)) {
+    throw new Error("Impossible de vider une portée de percussion");
+  }
+  const from = Math.max(0, Math.floor(fromMeasureAbs));
+  const to = Math.max(from, Math.floor(toMeasureAbsExclusive));
+  blankMeasuresInRange(voice, from, to);
+  return next;
+}
+
+/**
+ * Supprime une voix À PARTIR d'une mesure jusqu'à la fin de la partition :
+ * ses mesures deviennent des silences réels et `exitMeasure` la masque du
+ * rendu sol-fa à partir du système correspondant (symétrique de
+ * `splitVoiceForDivisi`/`enterMeasure`). Les mesures précédentes ne sont pas
+ * touchées — la voix reste intacte plus tôt dans la partition.
+ */
+export function cutVoiceFromMeasure(
+  score: ScoreResult,
+  voiceName: string,
+  fromMeasureAbs: number,
+): ScoreResult {
+  const next = cloneScore(score);
+  const vi = next.voices.findIndex((v) => v.name === voiceName);
+  if (vi < 0) return score;
+  const voice = next.voices[vi];
+  if (isPercussionVoice(voice)) {
+    throw new Error("Impossible de supprimer une portée de percussion");
+  }
+  const from = Math.max(0, Math.floor(fromMeasureAbs));
+  blankMeasuresInRange(voice, from, voice.model.measures.length);
+  voice.model.exitMeasure = from;
+  return next;
+}
+
+/**
+ * Réintègre sur un système une voix qui existe ailleurs dans la partition
+ * mais n'est pas visible ici — symétrique de `cutVoiceFromMeasure` : lève un
+ * `exitMeasure` antérieur s'il masquait ce système, et avance `enterMeasure`
+ * si la voix n'était pas encore entrée à ce point. Ne touche ni `measures`
+ * ni `notation` : la voix redevient visible telle quelle (silences si elle
+ * n'avait encore rien chanté), à compléter ensuite dans l'éditeur.
+ */
+export function restoreVoiceToSystem(
+  score: ScoreResult,
+  voiceName: string,
+  fromMeasureAbs: number,
+): ScoreResult {
+  const next = cloneScore(score);
+  const vi = next.voices.findIndex((v) => v.name === voiceName);
+  if (vi < 0) return score;
+  const model = next.voices[vi].model;
+  const from = Math.max(0, Math.floor(fromMeasureAbs));
+  if (model.exitMeasure != null && model.exitMeasure <= from) {
+    delete model.exitMeasure;
+  }
+  if (model.enterMeasure == null || model.enterMeasure > from) {
+    model.enterMeasure = from;
+  }
+  return next;
 }
 
 /**
@@ -318,8 +446,10 @@ export function applyGlobalKeyChange(
   score: ScoreResult,
   keyEntry: KeySignatureEntry,
   /** true = transposer (la syllabe ÉCRITE se décale du nombre de degrés
-   * séparant les deux toniques, cf. `docs/task.md`) ; false = garder les
-   * notes telles quelles (rien ne change à part l'étiquette de tonalité). */
+   * séparant les deux toniques) ; false = garder la portée (hauteur absolue
+   * gelée ici) — ATTENTION : le sol-fa n'est PAS gelé pour autant, il sera
+   * recalculé depuis la portée par le serveur au regen qui suit (voir le
+   * commentaire plus bas, sur la boucle des voix). */
   transpose = true,
   /** Sens de la transposition (ignoré si `transpose` est false). */
   direction: TransposeDirection = "up",
@@ -349,11 +479,20 @@ export function applyGlobalKeyChange(
     voice.model.tonic = tonic;
     voice.model.fifths = fifths;
     voice.model.mode = mode;
-    // « Garder les notes telles quelles » (transpose=false) ne touche
-    // délibérément ni note.pitch ni note.pitch.syllable ni voice.notation :
-    // seule l'étiquette de tonalité change. Sert à corriger une tonalité mal
-    // détectée (ex. Audiveris) SANS toucher des syllabes déjà correctes —
-    // toute resyllabification serait une décision non demandée.
+    // « Garder la portée » (transpose=false) ne touche délibérément ICI ni
+    // note.pitch ni note.pitch.syllable ni voice.notation — seule l'étiquette
+    // de tonalité change dans CE modèle client. Sert à corriger une tonalité
+    // mal détectée (ex. Audiveris) sans décaler les hauteurs déjà correctes.
+    // Mais ce n'est PAS la fin de l'histoire : `applyScoreProperties` positionne
+    // `needsRegen = true` dès que la tonique change, et le regen qui suit
+    // (`regenerateFromModels` → omr-service `to_solfa`) RECALCULE les syllabes
+    // sol-fa de chaque note à partir de sa hauteur absolue gelée ici, sous la
+    // NOUVELLE tonique. Les syllabes affichées changent donc bel et bien après
+    // coup — et pour une tonalité très éloignée de la tonalité réelle, une
+    // note peut même devenir irreprésentable en sol-fa (delta > ±1 relatif à
+    // l'armure) et faire échouer le regen en 422. Ce n'est pas un bug : c'est
+    // la conséquence inévitable du mouvable-do (syllabe/hauteur/tonique sont
+    // liées, geler la hauteur en changeant la tonique DOIT changer la syllabe).
     if (!dohChanged || !transpose || degreeShift === 0) continue;
     const dohOctave = voice.model.dohOctave ?? 4;
     shiftPitchesByDegree(voice.model, 0, prev.doh, tonic, dohOctave, degreeShift);
@@ -387,7 +526,34 @@ export interface ScorePropertiesDraft {
   composer: string;
   work: string;
   keyId: string;
+  /** Ordre du tableau = ordre d'affichage voulu des portées éditables. */
   voices: Array<{ index: number; name: string; deleted?: boolean }>;
+}
+
+/**
+ * Ordre final des voix (indices d'origine) après réorganisation dans le brouillon.
+ *
+ * Les portées éditables prennent l'ordre du brouillon dans les emplacements
+ * qu'elles occupaient ; les portées absentes du brouillon (percussions, non
+ * modifiables ici) gardent leur emplacement absolu. Si le brouillon ne couvre pas
+ * exactement les portées éditables (score changé entre-temps), l'ordre d'origine
+ * est conservé plutôt que de deviner.
+ */
+export function reorderedVoiceIndices(total: number, draftOrder: number[]): number[] {
+  const identity = Array.from({ length: total }, (_, i) => i);
+  const inDraft = new Set(draftOrder);
+  const slots = identity.filter((i) => inDraft.has(i));
+  if (
+    slots.length !== draftOrder.length ||
+    draftOrder.some((i) => !Number.isInteger(i) || i < 0 || i >= total)
+  ) {
+    return identity;
+  }
+  const order = [...identity];
+  slots.forEach((slot, k) => {
+    order[slot] = draftOrder[k]!;
+  });
+  return order;
 }
 
 export function applyScoreProperties(
@@ -413,8 +579,17 @@ export function applyScoreProperties(
 
   const draftByIndex = new Map(draft.voices.map((v) => [v.index, v]));
 
+  // Réorganisation (drag & drop du drawer) : on parcourt les voix dans l'ordre
+  // voulu. Les états propres à une voix (enterMeasure, triplets…) voyagent avec
+  // l'objet Voice, et `regenerateFromModels` les ré-attache dans ce nouvel ordre.
+  const order = reorderedVoiceIndices(
+    next.voices.length,
+    draft.voices.map((v) => v.index),
+  );
+  if (order.some((src, pos) => src !== pos)) needsRegen = true;
+
   const newVoices: Voice[] = [];
-  for (let i = 0; i < next.voices.length; i++) {
+  for (const i of order) {
     const row = draftByIndex.get(i);
     if (row?.deleted) continue;
     const voice = next.voices[i]!;
@@ -427,13 +602,11 @@ export function applyScoreProperties(
     newVoices.push(voice);
   }
 
-  if (newVoices.length !== next.voices.length) {
-    if (editableVoiceIndices(newVoices).length < 1) {
-      throw new Error("Au moins une portée doit rester");
-    }
-    next.voices = newVoices;
-    needsRegen = true;
+  if (newVoices.length !== next.voices.length && editableVoiceIndices(newVoices).length < 1) {
+    throw new Error("Au moins une portée doit rester");
   }
+  next.voices = newVoices;
+  if (newVoices.length !== score.voices.length) needsRegen = true;
 
   return { score: next, needsRegen };
 }
@@ -445,6 +618,8 @@ export async function regenerateFromModels(
   const prevTriplets = voices.map((v) => v.model.triplets);
   // enterMeasure (divisi) n'existe pas en MusicXML : à re-attacher par index.
   const prevEnter = voices.map((v) => v.model.enterMeasure);
+  // exitMeasure (coupure de voix) : même piège, symétrique de enterMeasure.
+  const prevExit = voices.map((v) => v.model.exitMeasure);
   // lyricsRanges (portée des paroles propres à une voix) : même piège, non
   // exprimée en MusicXML.
   const prevLyricsRanges = voices.map((v) => v.model.lyricsRanges);
@@ -470,6 +645,7 @@ export async function regenerateFromModels(
         ...v.model,
         triplets: prevTriplets[i] ?? v.model.triplets,
         enterMeasure: prevEnter[i] ?? v.model.enterMeasure,
+        exitMeasure: prevExit[i] ?? v.model.exitMeasure,
         lyricsRanges: prevLyricsRanges[i] ?? v.model.lyricsRanges,
         partName: voices[i]?.model.partName || v.model.partName,
         mode: voices[i]?.model.mode ?? v.model.mode,

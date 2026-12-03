@@ -431,9 +431,16 @@ def to_solfa(
                 bd = cur_meter.beat_divisions or 1
                 beats = max(1, -(-content // bd))  # ceil(content / bd)
                 render_meter = replace(cur_meter, beats=beats)
-        measure_texts.append(
-            prefix + _measure_to_text(m, render_meter, cur_tonic, doh_octave, min_cell)
-        )
+        try:
+            body = _measure_to_text(m, render_meter, cur_tonic, doh_octave, min_cell)
+        except KeyError as exc:
+            # Situe l'erreur pour l'utilisateur (même convention que parser.py/
+            # from_musicxml.py : "mesure {n} : ..."). Sans ça, une KeyError de
+            # syllable_of_pitch ne rapporte que (degré, delta), illisible sans
+            # savoir QUELLE note du modèle est en cause.
+            detail = exc.args[0] if exc.args else str(exc)
+            raise KeyError(f"mesure {m.number} : {detail}") from exc
+        measure_texts.append(prefix + body)
     notation = " | ".join(measure_texts)
 
     out = notation

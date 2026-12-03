@@ -42,6 +42,24 @@ def _pdf_page_count(data: bytes) -> int:
         return 0
 
 
+def _is_raster_image(data: bytes) -> bool:
+    """Détection par en-tête binaire (même style que ``ocr._is_pdf``), limitée aux
+    formats déjà acceptés par Symfony (``TranscriptionService::ALLOWED_MIMES``) :
+    JPEG, PNG, WEBP, TIFF. Une photo de partition n'est jamais enveloppée dans un
+    PDF : ``pdf_to_score`` doit la reconnaître pour tenter le sol-fa OCR puis, en
+    repli, Audiveris (``ocr.py`` et ``audiveris-service`` savent déjà lire une
+    image brute — seul ce routage manquait)."""
+    if data[:3] == b"\xff\xd8\xff":
+        return True
+    if data[:8] == b"\x89PNG\r\n\x1a\n":
+        return True
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return True
+    if data[:4] in (b"II*\x00", b"MM\x00*"):
+        return True
+    return False
+
+
 def _read(source: Union[str, bytes]) -> bytes:
     if isinstance(source, bytes):
         return source
@@ -327,13 +345,14 @@ def pdf_to_score(
     on_progress: ProgressFn = None,
     is_cancelled: CancelFn = None,
 ) -> dict:
-    """Import PDF unifié : sol-fa malgache (pipeline B) ou portée (Audiveris → sol-fa).
+    """Import PDF/image unifié : sol-fa malgache (pipeline B) ou portée (Audiveris → sol-fa).
 
     Détection automatique (``detect.py``) :
       - sol-fa texte → extraction ToUnicode ;
-      - **scan → sol-fa malgache d'abord (PaddleOCR)**, repli Audiveris (portée) :
-        un scan de portée n'a aucune ligne de voix sol-fa → l'OCR sol-fa lève une
-        erreur → bascule Audiveris. Évite d'attendre la JVM sur un fihirana scanné ;
+      - **scan (PDF ou photo/image brute) → sol-fa malgache d'abord (PaddleOCR)**,
+        repli Audiveris (portée) : un scan de portée n'a aucune ligne de voix
+        sol-fa → l'OCR sol-fa lève une erreur → bascule Audiveris. Évite d'attendre
+        la JVM sur un fihirana scanné ;
       - portée gravée / inconnu → Audiveris → MusicXML → ``from_musicxml`` → sol-fa.
 
     ``tonic_override`` : force la tonique du sol-fa (utile sur scan où l'en-tête
@@ -341,6 +360,25 @@ def pdf_to_score(
     """
     data = _read(source)
     fname = filename or (Path(source).name if isinstance(source, (str, Path)) else "score.pdf")
+
+    if _is_raster_image(data):
+        # Photo/scan brut (pas de conteneur PDF) : même stratégie que le petit PDF
+        # scanné ci-dessous, sans vérification de page (une image = une page).
+        check(is_cancelled)
+        progress(on_progress, phase="detect", pct=5, message="Analyse de l'image…")
+        try:
+            return _solfa_pdf_to_score(
+                source, tonic_override=tonic_override, on_progress=on_progress, is_cancelled=is_cancelled
+            )
+        except PdfSolfaError as solfa_exc:
+            try:
+                return staff_pdf_to_score(
+                    data, filename=fname, on_progress=on_progress, is_cancelled=is_cancelled
+                )
+            except StaffRecognizeError as staff_exc:
+                raise PdfSolfaError(
+                    f"{solfa_exc} ; repli portée Audiveris : {staff_exc}"
+                ) from solfa_exc
 
     if data.startswith(b"%PDF"):
         check(is_cancelled)

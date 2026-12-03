@@ -5,9 +5,10 @@ import type { TempoSettings } from "@/lib/tempo";
 import { formatTempoLabel } from "@/lib/tempo";
 import type { ScoreResult } from "@/lib/types";
 import { getPianoPlayer, type PlayState, type PlaybackPosition } from "@/lib/playback";
+import { downloadMidi } from "@/lib/midiExport";
 import { BLACK_KEYS, WHITE_KEYS } from "@/lib/pianoKeys";
 import { voiceAbbr } from "@/lib/voiceAbbr";
-import { IconClose, IconPause, IconPlay } from "@/components/icons";
+import { IconClose, IconDownload, IconPause, IconPlay } from "@/components/icons";
 
 /**
  * Dock de lecture : transport, sélection des voix par chips, avancement, et
@@ -87,6 +88,16 @@ export function PianoDock({
     getPianoPlayer().stop();
     setState("stopped");
     setProgress(0);
+  };
+
+  const onExportMidi = async () => {
+    setError(null);
+    try {
+      const flushed = onBeforePlay ? await onBeforePlay() : undefined;
+      downloadMidi(flushed || result, enabled, tempo);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
   };
 
   const playing = state === "playing";
@@ -170,6 +181,17 @@ export function PianoDock({
         </div>
 
         <span className="font-mono text-xs opacity-70">{formatTempoLabel(tempo)}</span>
+
+        <button
+          type="button"
+          onClick={() => void onExportMidi()}
+          disabled={enabled.size === 0}
+          className="opacity-70 hover:opacity-100 disabled:opacity-30"
+          aria-label="Exporter en MIDI (voix sélectionnées)"
+          title="Exporter en MIDI (voix sélectionnées)"
+        >
+          <IconDownload size={18} />
+        </button>
 
         <button
           type="button"

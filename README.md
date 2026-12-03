@@ -95,7 +95,7 @@ Une fois les conteneurs démarrés :
 | --- | --- |
 | Frontend | http://localhost:3000 |
 | API Symfony | http://localhost:8080 |
-| omr-service | http://localhost:8000 |
+| omr-service | http://localhost:8003 |
 | audiveris-service | http://localhost:8081 |
 | Console MinIO | http://localhost:9001 |
 | Hub Mercure | http://localhost:3001/.well-known/mercure |
@@ -157,6 +157,20 @@ seuils, contraintes d'environnement — dans [`CLAUDE.md`](CLAUDE.md).
 | `api` (scores, PostgreSQL + MinIO) | Implémenté, sans auth utilisateur |
 | `frontend` (import, viewer, édition, playback) | En cours |
 | Auth / quotas / admin | Prévu phase 2 |
+
+# Tests visuels Playwright — implémenté
+
+Ce guide (brouillon initial) a été remplacé par l'implémentation réelle. Voir :
+
+- `apps/frontend/e2e/` : config, spec, fixtures et leur script de génération.
+- `.github/workflows/visual-qa.yml` : CI, scopée aux fichiers qui touchent le rendu de notation.
+- `Makefile` (`make test-front-e2e`).
+
+- Playwright vit dans `apps/frontend` (pas à la racine du
+repo — indépendance des 3 apps) ; pas d'escalade automatique vers l'API Claude en CI (revue manuelle
+via Claude Code à la place, cf. CLAUDE.md) ; le mode impression nécessite de déclencher
+`beforeprint` en plus de `emulateMedia`.
+
 
 ## Licence
 

@@ -15,6 +15,8 @@ const BEAT_DIV = 4;
 const ATOM_ONE = /^(-|_|0|[drmfslt](?:[aei])?(?:'+|,+|_*)?)$/i;
 
 export function beatDivisionsFor(beatType: number, beats: number): number {
+  // 2/2 (alla breve) : pulsation = blanche = 8 unités (miroir de classify_meter).
+  if (beatType === 2 && beats === 2) return 8;
   if (beatType === 8 && (beats === 5 || beats === 6 || beats === 10)) return 2;
   // /16 : pulsation = 1 double-croche, pas de subdivision plus fine (métrique
   // variable des fihirana : 5/16, 7/16, 12/16…).

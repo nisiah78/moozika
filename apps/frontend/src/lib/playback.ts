@@ -190,6 +190,26 @@ export function scoreToEvents(
 }
 
 /**
+ * Comme `scoreToEvents`, mais garde les événements groupés par voix au lieu de
+ * les fusionner — nécessaire pour un export multipiste (une piste MIDI par
+ * voix) où la lecture doit rester exactement celle entendue au piano : même
+ * tonalité, même alignement de mesures (measureGrid), même résolution de
+ * tempo.
+ */
+export function scoreToVoiceEvents(
+  result: ScoreResult,
+  enabledVoices?: ReadonlySet<string>,
+  tempoSettings?: TempoSettings,
+): Array<{ name: string; events: ScheduledNote[] }> {
+  const settings = tempoSettings ?? defaultTempoSettings(result);
+  const tempo = resolveQuarterBpm(settings) || DEFAULT_TEMPO;
+  const quarterSec = 60 / tempo;
+  const voices = enabledVoicesOf(result, enabledVoices);
+  const { starts } = measureGrid(voices, quarterSec);
+  return voices.map((v) => ({ name: v.name, events: voiceToEvents(v.model, tempo, starts) }));
+}
+
+/**
  * Nombre de pulsations sol-fa d'une signature (miroir de `solfaPulseCount` de
  * measureDirectives — dupliqué ici pour garder playback sans dépendance à alias
  * `@/`, donc testable en standalone). 6/8 → 6, 9/8 → 3, etc.

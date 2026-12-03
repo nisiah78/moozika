@@ -125,5 +125,42 @@ class TestScannedOcr(unittest.TestCase):
         self.assertEqual(ts.get("beatType"), 4)
 
 
+class TestRasterImageInput(unittest.TestCase):
+    """Photo/scan brut (JPEG/PNG/WEBP/TIFF, pas de conteneur PDF) — même famille
+    de formats que ``TranscriptionService::ALLOWED_MIMES`` côté Symfony."""
+
+    def test_is_raster_image_detects_known_magic_bytes(self):
+        from app.pdf.document import _is_raster_image
+
+        self.assertTrue(_is_raster_image(b"\xff\xd8\xff\xe0" + b"\x00" * 10))  # JPEG
+        self.assertTrue(_is_raster_image(b"\x89PNG\r\n\x1a\n" + b"\x00" * 10))  # PNG
+        self.assertTrue(_is_raster_image(b"RIFF\x00\x00\x00\x00WEBP"))
+        self.assertTrue(_is_raster_image(b"II*\x00" + b"\x00" * 10))  # TIFF (little-endian)
+        self.assertTrue(_is_raster_image(b"MM\x00*" + b"\x00" * 10))  # TIFF (big-endian)
+        self.assertFalse(_is_raster_image(b"%PDF-1.4"))
+        self.assertFalse(_is_raster_image(b"n'importe quoi"))
+
+    @unittest.skipUnless(MIVAVAHA.is_file(), "fixture docs/mivavaha.pdf absente")
+    @unittest.skipUnless(ocr_available(), "OCR indisponible (tesseract/opencv/pymupdf)")
+    def test_raw_image_of_solfa_scan_routes_like_scanned_pdf(self):
+        """Une PHOTO (PNG brut, sans conteneur PDF) de la même page que
+        mivavaha.pdf doit produire le même résultat que le scan PDF : la
+        détection par en-tête binaire (``_is_raster_image``) doit river ce
+        chemin sur le pipeline sol-fa OCR, avant tout repli Audiveris."""
+        import fitz  # PyMuPDF
+
+        with fitz.open(str(MIVAVAHA)) as doc:
+            pix = doc[0].get_pixmap(matrix=fitz.Matrix(300 / 72, 300 / 72))
+            png_bytes = pix.tobytes("png")
+
+        result = pdf_to_score(png_bytes, filename="photo-mivavaha.png")
+        self.assertGreaterEqual(len(result["voices"]), 2, result["voices"])
+        header = result["header"]
+        self.assertEqual(header.get("tonic"), "A")
+        ts = header.get("timeSignature") or {}
+        self.assertEqual(ts.get("beats"), 4)
+        self.assertEqual(ts.get("beatType"), 4)
+
+
 if __name__ == "__main__":
     unittest.main()

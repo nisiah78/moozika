@@ -115,11 +115,20 @@ assert.ok(beatCellFlexGrow(9) < beatCellFlexGrow(20), "grandit avec la longueur,
 assert.equal(beatCellFlexGrow(14), beatCellFlexGrow(100), "plafonné au-delà d'une certaine longueur");
 
 // Seuil par défaut (généreux, cellule qui a un gain relatif dans sa mesure) :
-// police inchangée (1) jusqu'à 9 caractères, rétrécit ensuite.
+// police inchangée (1) jusqu'à 6 caractères, rétrécit ensuite. Abaissé de 9 à
+// 6 (docs/error.png, measure 7 de Regina Coeli KV276) : un temps « bénéficié »
+// de longueur 7-9 pouvait quand même déborder largement de sa cellule à
+// l'impression (3 mesures/ligne) sans AUCUN rétrécissement — le grandissement
+// de colonne seul ne suffit pas toujours, même pour un temps qui en a
+// relativement plus profité que ses voisins.
 assert.equal(beatInputFontScale(1), 1);
-assert.equal(beatInputFontScale(9), 1);
+assert.equal(beatInputFontScale(6), 1);
+assert.ok(beatInputFontScale(9) < 1, "abaissé à 6 : un temps de 9 caractères rétrécit désormais");
 assert.ok(beatInputFontScale(12) < 1);
-assert.ok(beatInputFontScale(12) >= 0.7);
+// Plancher remonté de 0,7 à 0,78 (même cause : le plancher relatif se
+// multiplie avec la base d'impression, réduite séparément pour la pagination
+// — cf. commentaire de FONT_SHRINK_FLOOR dans solfaScore.ts).
+assert.ok(beatInputFontScale(12) >= 0.78);
 assert.equal(beatInputFontScale(14), beatInputFontScale(50), "plancher de lisibilité");
 // Seuil explicite (serré, cf. `fontShrinkStart` de `computeBeatFlexGrow`) :
 // rétrécit dès que le contenu dépasse ce seuil, quel qu'il soit.
@@ -159,9 +168,9 @@ const [denseSystem] = buildSolfaSystems(denseResult, 4);
 
 // Mesure normale : toutes les colonnes gardent flex-grow: 1, seuil de
 // police généreux par défaut (aucune n'est dense, donc rien ne devrait
-// jamais rétrécir avant 9 caractères de toute façon).
+// jamais rétrécir avant 6 caractères de toute façon).
 assert.deepEqual(computeBeatFlexGrow(denseSystem).grow[0], [1, 1, 1, 1]);
-assert.deepEqual(computeBeatFlexGrow(denseSystem).fontShrinkStart[0], [9, 9, 9, 9]);
+assert.deepEqual(computeBeatFlexGrow(denseSystem).fontShrinkStart[0], [6, 6, 6, 6]);
 // Mesure dense : seules les colonnes réellement denses grandissent, les
 // autres (` s `, ` l `) restent à 1 — la cellule dense grandit AU DÉTRIMENT
 // de ses voisines de la même mesure, pas de tout le système. Ayant un gain
@@ -173,7 +182,7 @@ assert.equal(denseRow[0], 1);
 assert.ok(denseRow[1] > 1, "m,m,.m,m, doit grandir");
 assert.equal(denseRow[2], 1);
 assert.ok(denseRow[3] > 1, "d'd'.d'd' doit grandir");
-assert.deepEqual(denseGrid.fontShrinkStart[1], [9, 9, 9, 9], "gain relatif réel → seuil généreux");
+assert.deepEqual(denseGrid.fontShrinkStart[1], [6, 6, 6, 6], "gain relatif réel → seuil généreux");
 
 // Un mot de paroles long fait grandir SA colonne même si la note, elle, est
 // courte — et inversement, une colonne sans parole associée à une note dense
@@ -198,7 +207,7 @@ const gridWithTriplet = computeBeatFlexGrow(denseSystem, {
   voiceTriplets: () => triplets,
 });
 assert.equal(gridWithTriplet.grow[1][1], 1, "temps triolet exclu du grandissement même si dense");
-assert.equal(gridWithTriplet.fontShrinkStart[1][1], 9, "temps triolet : seuil généreux malgré l'exclusion");
+assert.equal(gridWithTriplet.fontShrinkStart[1][1], 6, "temps triolet : seuil généreux malgré l'exclusion");
 
 // Mesure UNIFORMÉMENT dense (docs/task.md #3, ex. `d,r,m,f,` : 4 temps de
 // 8 caractères chacun) : le grandissement de colonne ne profite à AUCUN

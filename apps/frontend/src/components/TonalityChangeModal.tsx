@@ -18,9 +18,20 @@ const DIRECTION_OPTIONS: Array<{ id: TransposeDirection; label: string }> = [
  * commentaires pour le pourquoi du portail sur `document.body`.
  *
  * Deux étapes : le choix transposer/garder, puis — seulement si transposer —
- * la direction. Cf. `docs/task.md` : transposer décale la syllabe ÉCRITE
- * elle-même du nombre de degrés séparant les deux toniques (pas juste sa
- * hauteur) ; garder ne touche à rien, seule l'étiquette de tonalité change.
+ * la direction.
+ *
+ * ATTENTION à l'intuition trompeuse de « garder » : le sol-fa est mouvable-do,
+ * donc syllabe / hauteur absolue / tonique sont liées — on ne peut geler que
+ * DEUX des trois. « Transposer » décale la syllabe ÉCRITE elle-même du nombre
+ * de degrés séparant les deux toniques (la hauteur absolue change, PAS la
+ * syllabe). « Garder » fait l'inverse : il gèle la hauteur absolue (la portée,
+ * `note.pitch`) et c'est le sol-fa qui est recalculé pour la nouvelle tonique
+ * côté serveur (`to_solfa` dans omr-service) — les syllabes CHANGENT, ce n'est
+ * PAS un simple renommage d'étiquette. Pour une tonalité très éloignée de la
+ * tonalité réelle (ex. Fa → Do#), certaines notes peuvent même devenir
+ * irreprésentables en sol-fa (altération hors ±1 ton relatif à l'armure) et
+ * l'appel serveur échoue en 422 (voir le message d'erreur, qui situe la voix
+ * et la mesure en cause).
  */
 export function TonalityChangeModal({
   fromLabel,
@@ -74,10 +85,14 @@ export function TonalityChangeModal({
         {stage === "choice" ? (
           <>
             <p className="mt-3 text-sm opacity-80">
-              {fromLabel} → {toLabel}. Soit les syllabes écrites se décalent
-              du nombre de degrés séparant les deux tonalités, soit rien ne
-              change dans les notes déjà écrites — seule l&rsquo;étiquette de
-              tonalité est corrigée (utile si elle avait été mal détectée).
+              {fromLabel} → {toLabel}. Soit les syllabes sol-fa écrites se
+              décalent du nombre de degrés séparant les deux tonalités
+              (transposition — la portée change, le sol-fa reste), soit les
+              hauteurs de la portée restent identiques et c&rsquo;est le
+              sol-fa qui est recalculé pour la nouvelle tonique (utile si la
+              tonalité avait été mal détectée) — dans ce second cas, les
+              syllabes vont donc changer, et pour une tonalité très éloignée
+              certaines notes peuvent devenir impossibles à écrire en sol-fa.
             </p>
             <div className="mt-5 flex flex-col gap-2">
               <button
@@ -92,7 +107,7 @@ export function TonalityChangeModal({
                 onClick={onKeepPitches}
                 className="moo-btn moo-btn--secondary w-full"
               >
-                Garder les notes telles quelles
+                Garder la portée, recalculer le sol-fa
               </button>
               <button
                 type="button"

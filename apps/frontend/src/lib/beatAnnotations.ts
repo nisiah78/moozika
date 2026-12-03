@@ -75,10 +75,17 @@ export function isGlobalAnnotationChip(chip: BeatAnnotationChip): boolean {
 function directionToChip(
   d: MeasureDirection,
   off: number,
+  dirIndex: number,
 ): BeatAnnotationChip | null {
   if (d.kind === "dynamics") {
     return {
-      key: `dyn-${off}-${d.value}`,
+      // OMR peut poser deux nuances au même offset/valeur (ex. « mp » pour
+      // deux pupitres, parfois avec le même `placement`, voire strictement
+      // identiques) — `dirIndex` (position dans `measure.directions`)
+      // garantit l'unicité de la clé React quel que soit le degré de
+      // duplication des données, plutôt que de chasser champ par champ
+      // (`placement`, `number`…) une distinction qui peut ne pas exister.
+      key: `dyn-${off}-${d.value}-${d.placement ?? ""}-${dirIndex}`,
       kind: "dynamics",
       label: d.value,
       offset: off,
@@ -87,7 +94,7 @@ function directionToChip(
   }
   if (d.kind === "wedge") {
     return {
-      key: `wedge-${off}-${d.value}-${d.number ?? 0}`,
+      key: `wedge-${off}-${d.value}-${d.number ?? 0}-${dirIndex}`,
       kind: "wedge",
       label: WEDGE_LABEL[d.value] ?? d.value,
       offset: off,
@@ -110,13 +117,13 @@ export function globalChipsForBeat(
   const tol = pulseTolerance(model, measureIndex);
   const chips: BeatAnnotationChip[] = [];
 
-  for (const d of measure.directions) {
+  measure.directions.forEach((d, dirIndex) => {
     const off = d.offset ?? 0;
-    if (Math.abs(off - target) > tol) continue;
-    if (d.kind !== "dynamics" && d.kind !== "wedge") continue;
-    const chip = directionToChip(d, off);
+    if (Math.abs(off - target) > tol) return;
+    if (d.kind !== "dynamics" && d.kind !== "wedge") return;
+    const chip = directionToChip(d, off, dirIndex);
     if (chip) chips.push(chip);
-  }
+  });
   return chips;
 }
 

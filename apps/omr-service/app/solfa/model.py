@@ -224,6 +224,41 @@ class Measure:
     # Tonique déclarée si key_fifths est posé (mouvable-do). Ex. 'F', 'Bb'.
     key_tonic: Optional[str] = None
 
+    @staticmethod
+    def _beat_of_notes(notes: List["NoteEl"], n_beats: int) -> List[int]:
+        """Indice du temps où démarre chaque note. Même découpage que
+        `sync_lyrics_to_notes` (taille du temps = somme réelle des durées / nb de
+        temps) pour que lecture et écriture des paroles tombent sur les mêmes temps."""
+        cap = sum(n.duration for n in notes)
+        beat_size = cap // n_beats if n_beats > 0 else 0
+        out: List[int] = []
+        onset = 0
+        for n in notes:
+            out.append(onset // beat_size if beat_size > 0 else 0)
+            onset += n.duration
+        return out
+
+    def fill_beat_lyrics_from_notes(self, n_beats: int) -> None:
+        """Regroupe les paroles portées par les notes (`NoteEl.lyric`, une syllabe
+        par note — chemin portée/MusicXML) en paroles PAR TEMPS (`beat_lyrics[0]`),
+        syllabes d'un même temps jointes par une espace : en 2/2, ``lt.d'r'``
+        porte « Il est bel et » dans UNE cellule (décision produit : rien n'est
+        perdu ; l'ajustement visuel de la cellule dense vient après).
+
+        Ne touche ni aux notes ni à des `beat_lyrics` déjà posés. Le retour vers
+        le MusicXML reste fidèle tant que le texte n'est pas modifié : voir
+        `sync_lyrics_to_notes`, qui reconnaît un temps inchangé et garde alors
+        une syllabe par note."""
+        if self.beat_lyrics or n_beats <= 0:
+            return
+        if not any(n.lyric for n in self.notes if not n.is_rest):
+            return
+        words: List[List[str]] = [[] for _ in range(n_beats)]
+        for note, beat in zip(self.notes, self._beat_of_notes(self.notes, n_beats)):
+            if not note.is_rest and note.lyric and beat < n_beats:
+                words[beat].append(note.lyric)
+        self.beat_lyrics = [[" ".join(w) if w else None for w in words]]
+
     def sync_lyrics_to_notes(self) -> None:
         """Recopie `beat_lyrics[couplet][beat]` sur la **1ʳᵉ note non-silence**
         de chaque temps, pour CHAQUE couplet. Sans cela, `musicxml.to_musicxml`
@@ -256,6 +291,39 @@ class Measure:
             return
         n_couplets = len(self.beat_lyrics)
         assigned_by_couplet: List[set] = [set() for _ in range(n_couplets)]
+
+        # Couplet 0 vs syllabes par note (`NoteEl.lyric`, chemin portée) : un
+        # temps dont le texte est EXACTEMENT ses syllabes jointes est inchangé →
+        # on garde une syllabe par note (MusicXML fidèle, pas de bloc « Il est bel
+        # et » sur une seule note). Un temps édité prend le texte sur sa 1ʳᵉ note
+        # et on EFFACE les syllabes héritées de ses autres notes — sinon le writer,
+        # qui retombe sur `lyric` quand `lyrics` est vide, les dupliquerait.
+        beats_of = self._beat_of_notes(self.notes, n_beats)
+        legacy: dict = {}
+        for note, beat in zip(self.notes, beats_of):
+            if not note.is_rest and note.lyric:
+                legacy.setdefault(beat, []).append(note.lyric)
+        couplet0 = self.beat_lyrics[0]
+        unchanged = {
+            b for b, w in legacy.items()
+            if b < len(couplet0) and couplet0[b] == " ".join(w)
+        }
+        for note, beat in zip(self.notes, beats_of):
+            # Recalcul COMPLET (idempotent) : aucune valeur d'un appel précédent
+            # ne doit survivre, sinon un temps édité après coup garderait ses
+            # anciennes syllabes sur ses notes suivantes.
+            note.lyrics = []
+            if note.is_rest or not note.lyric:
+                continue
+            if beat in unchanged:
+                # Copie explicite dans le couplet 0 : dès qu'un autre couplet
+                # remplit `lyrics`, le writer ignore `lyric` — sans ça, le
+                # couplet 1 de ce temps disparaîtrait du MusicXML.
+                note.lyrics = [note.lyric]
+            else:
+                note.lyric = None
+        assigned_by_couplet[0].update(unchanged)
+
         onset = 0
         for note in self.notes:
             beat = onset // beat_size

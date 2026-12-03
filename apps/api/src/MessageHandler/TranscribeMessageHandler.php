@@ -9,6 +9,7 @@ use App\Message\TranscribeMessage;
 use App\Repository\TranscriptionJobRepository;
 use App\Service\ObjectStorage;
 use App\Service\OmrClient;
+use App\Service\RetryableTranscriptionException;
 use App\Service\ScoreService;
 use App\Service\TranscriptionError;
 use App\Service\TranscriptionPublisher;
@@ -199,7 +200,9 @@ final class TranscribeMessageHandler
                     'detail' => $classified->rawDetail,
                 ]);
 
-                throw new \RuntimeException(sprintf('%s (%s)', $classified->userMessage, $classified->code));
+                // Si les retries s'épuisent, `TranscriptionFailureListener` relit cette
+                // classification pour marquer le job `failed` — sinon il resterait `running`.
+                throw new RetryableTranscriptionException($classified);
             }
 
             $this->fail($job, $classified->code, $classified->userMessage, $classified->rawDetail);

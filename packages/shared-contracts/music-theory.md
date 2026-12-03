@@ -327,6 +327,13 @@ Deux nombres : **haut** = nombre de battements par mesure ; **bas** = valeur qui
 vaut un battement (4 = noire, 8 = croche…). `C` = 4/4 (*common time*),
 `¢` = 2/2 (*cut time*).
 
+> 🎼🎵 **2/2 en sol-fa = 2 pulsations de blanche** (`| d : r |`), pas 4 noires.
+> En sol-fa tonique le chiffre du bas nomme seulement la valeur qui porte la
+> pulsation (Curwen, *Standard Course*) : une noire y vaut ½ temps (`.`), une
+> croche ¼ (`,`). `rhythm.py: classify_meter` → `Meter(2, 2, 8)` ; le `<time>`
+> MusicXML reste « 2/2 ». Seul 2/2 est livré : 3/2, 4/2… restent 🚧 (erreur
+> explicite) tant que la même règle n'a pas été validée pour eux.
+
 ### 7.2 Mètre simple vs composé
 
 - **Simple** : le battement se divise en **deux** (2/4, 3/4, 4/4…).

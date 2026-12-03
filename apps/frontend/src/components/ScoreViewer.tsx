@@ -27,9 +27,11 @@ export const ScoreViewer = forwardRef<
     readOnly?: boolean;
     /** Sol-fa uniquement : override du nombre de mesures par ligne (propriété de la partition). */
     measuresPerLine?: number | null;
+    /** Sol-fa uniquement : override de la taille de police (propriété de la partition). */
+    fontScale?: number | null;
   }
 >(function ScoreViewer(
-  { result, mode, tempo, onTempoChange, onChange, readOnly, measuresPerLine },
+  { result, mode, tempo, onTempoChange, onChange, readOnly, measuresPerLine, fontScale },
   ref,
 ) {
   if (mode === "score") {
@@ -45,6 +47,7 @@ export const ScoreViewer = forwardRef<
       onChange={onChange}
       readOnly={readOnly}
       measuresPerLine={measuresPerLine}
+      fontScale={fontScale}
     />
   );
 });

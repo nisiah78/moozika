@@ -362,6 +362,8 @@ class _RawNote:
 class _Reader:
     def __init__(self, *, quantize_rhythm: bool = False, on_chord: str = "top") -> None:
         self.warnings: List[str] = []
+        # portée -> décalage d'octave à appliquer (clé de Sol 8vb mal relue).
+        self._octave_fix_by_staff: dict = {}
         self.quantize_rhythm = quantize_rhythm
         # 'top' : accord réduit à la note du haut ; 'split' : accord de portée
         # scindé en deux voix (haut/bas) — pour le SATB condensé (T+B, S+A).
@@ -721,6 +723,10 @@ class _Reader:
         implicit_time_sig = self._first_explicit_time_sig(part_el)
         clef_by_staff: dict = {}
         clef_octave_change_by_staff: dict = {}
+        # Correction d'octave EN COURS par portée (lue par `_handle_note`) quand une
+        # clé de Sol redéclarée a perdu son « 8 » — voir le bloc <clef> ci-dessous.
+        self._octave_fix_by_staff = {}
+        misread_clef_measures: List[str] = []
         seen_key = False
         seen_time = False
         # Tonalité d'ouverture (en-tête du modèle) vs clé effective par mesure :
@@ -810,13 +816,27 @@ class _Reader:
                     for clef_el in child.findall("clef"):
                         st = int(clef_el.get("number", "1"))
                         sign = (clef_el.findtext("sign") or "G").strip().upper()
+                        prev_clef = clef_by_staff.get(st)
+                        prev_oc = clef_octave_change_by_staff.get(st, 0)
                         clef_by_staff[st] = _CLEF_SIGN.get(sign, "treble")
                         oc = clef_el.findtext("clef-octave-change")
+                        self._octave_fix_by_staff[st] = 0
                         if oc:
                             try:
                                 clef_octave_change_by_staff[st] = int(oc)
                             except ValueError:
                                 pass
+                        elif sign == "G" and prev_clef == "treble" and prev_oc != 0:
+                            # Clé de Sol 8vb (ténor) déjà établie sur cette portée, puis
+                            # une clé de Sol SIMPLE redéclarée en début de système :
+                            # Audiveris a manqué le petit « 8 » (mesuré : « Pas bel et
+                            # bon », ténor syst. 2 lu sans 8 entre deux syst. avec 8 →
+                            # hauteurs écrites +1 octave). Un vrai passage Sol 8vb → Sol
+                            # au milieu d'une voix est rarissime → on garde l'octave
+                            # établie et on SIGNALE (avertissement) pour vérification.
+                            self._octave_fix_by_staff[st] = prev_oc
+                        if self._octave_fix_by_staff[st]:
+                            misread_clef_measures.append(measure_el.get("number", "?"))
                     tr = child.find("transpose")
                     if tr is not None and int(tr.findtext("chromatic", "0")) != 0:
                         self._warn("transpose", "instrument transpositeur : épellation "
@@ -990,11 +1010,30 @@ class _Reader:
         except MeterError as exc:
             raise MusicXmlError(str(exc)) from exc
 
+        if misread_clef_measures:
+            self._warn(
+                "clef-octave",
+                f"voix « {part_name} » : clé de Sol sans le « 8 » à partir "
+                f"{'des mesures' if len(misread_clef_measures) > 1 else 'de la mesure'} "
+                f"{', '.join(misread_clef_measures)} alors que la voix est en clé de Sol "
+                "8vb — lecture OMR probablement erronée, octave conservée (-1). À vérifier.",
+            )
+        self._octave_fix_by_staff = {}
+
         return self._build_models(
             streams, measures_meta, default_meter,
             initial_fifths, initial_mode, clef_by_staff, clef_octave_change_by_staff,
             part_name, staff_count, midi_program, has_lyric,
         )
+
+    def _fix_octave(
+        self, ph: Optional[Tuple[str, int, int]], staff: int
+    ) -> Optional[Tuple[str, int, int]]:
+        """Applique la correction d'octave d'une clé mal lue (cf. `_read_part`)."""
+        shift = self._octave_fix_by_staff.get(staff, 0)
+        if ph is None or not shift:
+            return ph
+        return ph[0], ph[1], ph[2] + shift
 
     def _handle_note(self, note_el, cursor, last_onset, per_stream_raw, rescale) -> None:
         is_chord = note_el.find("chord") is not None
@@ -1032,7 +1071,7 @@ class _Reader:
             # on ne gardera que le sommet (les autres -> chord_pitches) ; en mode
             # 'split' l'accord deviendra deux voix (cf. _split_chord_streams) —
             # pas d'avertissement « réduit » dans ce cas.
-            ph = _read_pitch_raw(note_el)
+            ph = self._fix_octave(_read_pitch_raw(note_el), staff)
             raws = per_stream_raw.get(key)
             if ph is not None and raws and not raws[-1].is_rest:
                 raws[-1].heights.append(ph)
@@ -1040,7 +1079,7 @@ class _Reader:
                     self._warn("chord", "accord réduit à la note supérieure")
             return
 
-        ph = None if is_rest else _read_pitch_raw(note_el)
+        ph = None if is_rest else self._fix_octave(_read_pitch_raw(note_el), staff)
         # Note sans hauteur exploitable (bruit OMR) → silence de sa durée, pour
         # préserver la grille rythmique au lieu de faire échouer toute la voix.
         if not is_rest and ph is None:
@@ -1216,6 +1255,9 @@ class _Reader:
                 if ts != prev_ts:
                     m.time_signature = ts
                     prev_ts = ts
+                # Paroles par note (<lyric>) → paroles par temps sol-fa, la seule
+                # forme que lit la vue sol-fa du front (sinon lignes de paroles vides).
+                m.fill_beat_lyrics_from_notes(meter.beats)
                 kc = measures_meta[i].get("key_change_fifths")
                 if kc is not None:
                     m.key_fifths = kc

@@ -71,7 +71,7 @@ class TestClassifyMeter(unittest.TestCase):
         self.assertEqual(m.measure_divisions, 12)
 
     def test_unsupported(self):
-        for num, den in [(2, 2), (7, 8), (3, 8)]:
+        for num, den in [(3, 2), (7, 8), (3, 8)]:
             with self.assertRaises(MeterError):
                 classify_meter(num, den)
 

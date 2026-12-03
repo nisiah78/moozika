@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ScoreResult } from "@/lib/types";
 import type { ScorePropertiesDraft } from "@/lib/scoreEdit";
 import { KEY_SIGNATURE_OPTIONS, formatKeyOption, keySignatureFromHeader } from "@/lib/keySignatures";
@@ -16,6 +16,25 @@ import { IconTrash } from "@/components/icons";
  * « Portées » est conservé pour désigner les portées elles-mêmes — la maquette
  * fait la même distinction (« Portées / voix » ici, « Solfège » pour la notation).
  */
+type DraftVoice = ScorePropertiesDraft["voices"][number];
+
+/**
+ * Déplace la portée `index` (indice d'origine) à la position `to` parmi les
+ * portées VISIBLES (non supprimées). Les portées supprimées passent en fin de
+ * liste : elles sont de toute façon retirées à l'application.
+ */
+function moveVoice(voices: DraftVoice[], index: number, to: number): DraftVoice[] {
+  const visible = voices.filter((v) => !v.deleted);
+  const from = visible.findIndex((v) => v.index === index);
+  if (from < 0) return voices;
+  const target = Math.max(0, Math.min(visible.length - 1, to));
+  if (target === from) return voices;
+  const reordered = [...visible];
+  const [moved] = reordered.splice(from, 1);
+  reordered.splice(target, 0, moved!);
+  return [...reordered, ...voices.filter((v) => v.deleted)];
+}
+
 function draftFromScore(score: ScoreResult): ScorePropertiesDraft {
   const key = keySignatureFromHeader(score.header, score.voices[0]?.model.fifths);
   return {
@@ -34,6 +53,8 @@ export function ScorePropertiesDrawer({
   mode,
   measuresPerLine,
   onMeasuresPerLineChange,
+  fontScale,
+  onFontScaleChange,
   onClose,
   onApply,
 }: {
@@ -43,6 +64,11 @@ export function ScorePropertiesDrawer({
   /** `null` = mise en page automatique. Propre à la partition ouverte, non persisté. */
   measuresPerLine: number | null;
   onMeasuresPerLineChange: (value: number | null) => void;
+  /** Multiplicateur de taille de police (1 = 100 %, cf. `--solfa-font-scale`).
+      `null` = Auto (tailles automatiques écran/impression + rétrécissement
+      par cellule dense, inchangées). */
+  fontScale: number | null;
+  onFontScaleChange: (value: number | null) => void;
   onClose: () => void;
   onApply: (draft: ScorePropertiesDraft, keyId: string) => void;
 }) {
@@ -52,6 +78,27 @@ export function ScorePropertiesDrawer({
 
   const editableCount = draft.voices.filter((v) => !v.deleted).length;
   const canDelete = editableCount > 1;
+
+  // Réorganisation par glisser (Pointer Events : souris, tactile et stylet ; le
+  // drag & drop HTML5 natif est peu fiable sur mobile). La liste est réordonnée
+  // EN DIRECT pendant le glisser, l'ordre n'est appliqué qu'au clic « Appliquer ».
+  const [dragging, setDragging] = useState<number | null>(null);
+  const rowRefs = useRef(new Map<number, HTMLDivElement>());
+
+  const moveTo = (index: number, to: number) =>
+    setDraft((d) => ({ ...d, voices: moveVoice(d.voices, index, to) }));
+
+  const dragOver = (clientY: number) => {
+    if (dragging === null) return;
+    // Position cible = nombre d'autres portées dont le milieu est au-dessus du pointeur.
+    let target = 0;
+    for (const row of draft.voices) {
+      if (row.deleted || row.index === dragging) continue;
+      const rect = rowRefs.current.get(row.index)?.getBoundingClientRect();
+      if (rect && clientY > rect.top + rect.height / 2) target += 1;
+    }
+    moveTo(dragging, target);
+  };
 
   const requestDelete = (index: number) => {
     if (!canDelete) return;
@@ -175,16 +222,99 @@ export function ScorePropertiesDrawer({
         </div>
       )}
 
+      {mode === "solfa" && (
+        <div className="moo-field">
+          <label htmlFor="prop-font-scale">Taille de police</label>
+          <div className="flex items-center gap-2">
+            <input
+              id="prop-font-scale"
+              type="number"
+              min={50}
+              max={200}
+              step={5}
+              placeholder="Auto"
+              className="moo-input w-20"
+              value={fontScale === null ? "" : Math.round(fontScale * 100)}
+              onChange={(e) => {
+                const raw = e.target.value;
+                if (raw.trim() === "") {
+                  onFontScaleChange(null);
+                  return;
+                }
+                const pct = Math.round(Number(raw));
+                if (Number.isFinite(pct)) {
+                  onFontScaleChange(Math.min(200, Math.max(50, pct)) / 100);
+                }
+              }}
+            />
+            <span className="text-xs opacity-60">%</span>
+            {fontScale !== null && (
+              <button
+                type="button"
+                onClick={() => onFontScaleChange(null)}
+                className="moo-btn moo-btn--secondary"
+              >
+                Auto
+              </button>
+            )}
+          </div>
+          <p className="mt-1 text-xs opacity-60">
+            Vide = taille automatique (écran et impression). S&apos;applique par-dessus le
+            rétrécissement d&apos;une cellule dense, sans jamais couper un temps ou une parole.
+            Réglage propre à cette partition, appliqué immédiatement et conservé jusqu&apos;à
+            l&apos;export.
+          </p>
+        </div>
+      )}
+
       <div>
         <div className="mb-2 text-xs opacity-80">Portées / voix</div>
         <div className="flex flex-col gap-1.5">
-          {draft.voices.map((row, displayIdx) => {
-            if (row.deleted) return null;
-            return (
+          {draft.voices
+            .filter((row) => !row.deleted)
+            .map((row, displayIdx) => (
               <div
                 key={row.index}
-                className="flex items-center gap-2.5 border border-divider bg-surface-2 p-1.5"
+                ref={(el) => {
+                  if (el) rowRefs.current.set(row.index, el);
+                  else rowRefs.current.delete(row.index);
+                }}
+                data-testid="voice-row"
+                className={`flex items-center gap-2.5 border bg-surface-2 p-1.5 ${
+                  dragging === row.index ? "border-accent opacity-80 shadow-md" : "border-divider"
+                }`}
               >
+                <button
+                  type="button"
+                  title="Glisser pour réordonner (ou flèches ↑ ↓)"
+                  aria-label={`Déplacer ${row.name} (position ${displayIdx + 1} sur ${editableCount})`}
+                  disabled={editableCount < 2}
+                  className="grid h-[34px] w-6 flex-none cursor-grab touch-none select-none place-items-center opacity-55 hover:opacity-100 active:cursor-grabbing disabled:cursor-default disabled:opacity-20"
+                  onPointerDown={(e) => {
+                    if (editableCount < 2) return;
+                    e.preventDefault();
+                    e.currentTarget.setPointerCapture(e.pointerId);
+                    setDragging(row.index);
+                  }}
+                  onPointerMove={(e) => dragOver(e.clientY)}
+                  onPointerUp={() => setDragging(null)}
+                  onPointerCancel={() => setDragging(null)}
+                  onKeyDown={(e) => {
+                    if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+                      e.preventDefault();
+                      moveTo(row.index, displayIdx + (e.key === "ArrowUp" ? -1 : 1));
+                    }
+                  }}
+                >
+                  <svg width="12" height="16" viewBox="0 0 12 16" aria-hidden="true" fill="currentColor">
+                    <circle cx="3" cy="3" r="1.5" />
+                    <circle cx="9" cy="3" r="1.5" />
+                    <circle cx="3" cy="8" r="1.5" />
+                    <circle cx="9" cy="8" r="1.5" />
+                    <circle cx="3" cy="13" r="1.5" />
+                    <circle cx="9" cy="13" r="1.5" />
+                  </svg>
+                </button>
                 <span className="w-5 flex-none font-mono text-[11px] opacity-55">
                   {displayIdx + 1}
                 </span>
@@ -212,9 +342,14 @@ export function ScorePropertiesDrawer({
                   <IconTrash size={15} />
                 </button>
               </div>
-            );
-          })}
+            ))}
         </div>
+        {editableCount > 1 && (
+          <p className="mt-2 text-xs opacity-60">
+            Glissez la poignée ⋮⋮ pour réordonner les portées (ex. STAB → SATB). Le nouvel ordre
+            est appliqué aux deux notations au clic sur « Appliquer ».
+          </p>
+        )}
         {editableVoiceIndices(score.voices).length < score.voices.length && (
           <p className="mt-2 text-xs opacity-60">
             Les portées de percussion ne sont pas modifiables ici.

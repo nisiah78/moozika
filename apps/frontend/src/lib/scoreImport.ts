@@ -13,6 +13,15 @@ export function isPdfFile(file: File): boolean {
   return file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf");
 }
 
+const IMAGE_EXT = /\.(jpe?g|png|webp|tiff?)$/i;
+// Formats déjà acceptés côté Symfony (TranscriptionService::ALLOWED_MIMES) — on
+// n'étend pas le périmètre ici, juste le routage.
+const IMAGE_MIMES = new Set(["image/jpeg", "image/png", "image/webp", "image/tiff"]);
+
+export function isImageFile(file: File): boolean {
+  return IMAGE_MIMES.has(file.type.toLowerCase()) || IMAGE_EXT.test(file.name);
+}
+
 export function musicXmlResponseToScoreResult(
   data: MusicXmlParseResponse,
   file: File,

@@ -572,6 +572,7 @@ export function beatScheduleForModel(
 
 /** Divisions par pulsation (miroir de `beatDivisionsFor`, sans import circulaire). */
 function beatDivisionsForMeter(beats: number, beatType: number): number {
+  if (beatType === 2 && beats === 2) return 8;
   if (beatType === 8 && (beats === 5 || beats === 6 || beats === 10)) return 2;
   if (beatType === 16) return 1;
   if (beatType === 8 && beats % 3 === 0 && beats > 3) return 6;
@@ -627,30 +628,35 @@ export function chipsForMeasure(measure: Measure | undefined): DirectiveChip[] {
       label: `Doh=${measure.keyTonic}`,
     });
   }
-  for (const d of measure.directions || []) {
+  (measure.directions || []).forEach((d, dirIndex) => {
+    // `dirIndex` en suffixe : l'OMR peut poser deux directions identiques
+    // dans la même mesure (même `kind`/`value`) — sans lui la clé React
+    // collisionnerait (voir le même correctif sur `directionToChip` dans
+    // beatAnnotations.ts). Ne sert qu'au rendu, jamais à la suppression
+    // (`removeDirectiveChip` matche par `kind`/`directionKind`).
     if (d.kind === "metronome") {
       chips.push({
-        key: `dir-${d.kind}`,
+        key: `dir-${d.kind}-${dirIndex}`,
         kind: "direction",
         label: `♩=${d.value}`,
         directionKind: d.kind,
       });
     } else if (d.kind in NAV_LABEL) {
       chips.push({
-        key: `dir-${d.kind}`,
+        key: `dir-${d.kind}-${dirIndex}`,
         kind: "direction",
         label: NAV_LABEL[d.kind] || d.value || d.kind,
         directionKind: d.kind,
       });
     } else if (d.kind === "words" && d.value) {
       chips.push({
-        key: `dir-words-${d.value}`,
+        key: `dir-words-${d.value}-${dirIndex}`,
         kind: "direction",
         label: d.value,
         directionKind: d.kind,
       });
     }
-  }
+  });
   return chips;
 }
 

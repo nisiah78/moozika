@@ -64,6 +64,20 @@ final readonly class TranscriptionError
     }
 
     /**
+     * omr-service n'a pas pu être joint du tout (DNS, connexion refusée, coupure réseau) :
+     * aucun octet de réponse, donc aucun `detail` côté Python à classer.
+     */
+    public static function unreachable(string $detail): self
+    {
+        return self::make(
+            self::CODE_RECOGNITION_UNAVAILABLE,
+            self::messageFor(self::CODE_RECOGNITION_UNAVAILABLE),
+            true,
+            $detail
+        );
+    }
+
+    /**
      * Les seuls échecs qui méritent un retry : le service de reconnaissance est indisponible
      * ou a dépassé son temps. Les confondre avec une erreur de contenu coûte soit 30 min d'OMR
      * pour rien, soit un job perdu alors qu'un redémarrage l'aurait sauvé.

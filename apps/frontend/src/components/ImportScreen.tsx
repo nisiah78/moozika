@@ -3,6 +3,7 @@
 import { useCallback, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
+  isImageFile,
   isMusicXmlFile,
   isPdfFile,
   musicXmlResponseToScoreResult,
@@ -79,12 +80,13 @@ export function ImportScreen() {
 
   const onFile = useCallback(
     (file: File) => {
-      if (isPdfFile(file)) return void uploadPdf(file);
+      if (isPdfFile(file) || isImageFile(file)) return void uploadPdf(file);
       if (isMusicXmlFile(file)) return void uploadMusicXml(file);
       fail(
         new Error(
-          "Format non supporté. PDF sol-fa malgache, PDF de solfège, " +
-            "ou MusicXML (.xml, .musicxml, .mxl) exporté depuis un logiciel de notation.",
+          "Format non supporté. PDF sol-fa malgache, PDF de solfège, photo/scan " +
+            "(JPG, PNG, WebP, TIFF), ou MusicXML (.xml, .musicxml, .mxl) exporté " +
+            "depuis un logiciel de notation.",
         ),
       );
     },
@@ -132,7 +134,7 @@ export function ImportScreen() {
             Déposez un fichier ou cliquez pour parcourir
           </div>
           <div className="mt-2 text-[13px] opacity-70">
-            PDF sol-fa malgache · PDF solfège · MusicXML (.xml / .mxl)
+            PDF sol-fa malgache · PDF solfège · photo/scan (JPG, PNG) · MusicXML (.xml / .mxl)
           </div>
           <div className="moo-btn moo-btn--primary mt-5 gap-2">
             <IconPlus size={16} />
@@ -142,7 +144,7 @@ export function ImportScreen() {
         <input
           ref={fileInputRef}
           type="file"
-          accept="application/pdf,.xml,.musicxml,.mxl"
+          accept="application/pdf,image/png,image/jpeg,image/webp,image/tiff,.jpg,.jpeg,.png,.webp,.tiff,.tif,.xml,.musicxml,.mxl"
           className="hidden"
           onChange={(e) => {
             pick(e.target.files?.[0]);

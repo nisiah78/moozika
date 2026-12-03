@@ -446,6 +446,7 @@
   .moo-sheet--read .solfa-lyrics-plus,
   .moo-sheet--read .solfa-lyrics-trash,
   .moo-sheet--read .solfa-voice-lyrics-plus,
+  .moo-sheet--read .solfa-voice-trash,
   .moo-sheet--read .staff-stage button {
     display: none !important;
   }
@@ -521,28 +522,38 @@
   --solfa-label-w: 0;
   --solfa-bar-w: 0.8rem;     /* largeur d'une barre de mesure | */
   --solfa-sep-w: 1.2rem;     /* largeur d'un séparateur : ou ! */
-  --solfa-font-size: 0.9rem;
-  --solfa-line-h: 1.5rem;
+  /* Multiplicateur utilisateur (propriété de la partition, ScorePropertiesDrawer
+     « Taille de police » — Auto = ne pose jamais cette variable inline, donc
+     elle retombe sur 1 ici). S'applique à CHAQUE définition de
+     `--solfa-font-size`/`--solfa-line-h`/`--solfa-lyric-font-size` ci-dessous
+     (dense-measure, mobile, impression) via `calc(base * var(...))` : un seul
+     point de vérité, jamais besoin de dupliquer le multiplicateur. */
+  --solfa-font-scale: 1;
+  --solfa-font-size: calc(0.9rem * var(--solfa-font-scale));
+  --solfa-line-h: calc(1.5rem * var(--solfa-font-scale));
   /* Taille de police de la rangée paroles — SÉPARÉE de `--solfa-font-size`
      (notes) car les deux varient indépendamment (voir le bloc
      `max-width: 640px` plus bas). Un `calc(0.78rem * scale)` en dur côté TSX
      (rétrécissement local d'un mot dense, voir `beatInputFontScale`)
      écraserait sinon la valeur mobile — le style inline gagne toujours sur
      une media query sans `!important`. */
-  --solfa-lyric-font-size: 0.78rem;
+  --solfa-lyric-font-size: calc(0.78rem * var(--solfa-font-scale));
 
   background: var(--solfa-paper);
   color: var(--solfa-ink);
   font-family: var(--font-mono);
-  /* padding-left élargi (1.25rem -> 2.5rem) : la marge gauche EST la boîte
-     de défilement de `overflow-x: auto` ci-dessous — tout ce qui déborde à
-     gauche de cette boîte est purement et simplement rogné, pas juste
-     visuellement débordé. `.solfa-voice-row .solfa-label` en rangée
-     (abbréviation + bouton « + » paroles, ~2.15rem) y loge en overlay
-     `position:absolute` ; à 1.25rem l'abréviation (premier enfant, donc le
-     plus à gauche) sortait de cette boîte et disparaissait — seul le bouton,
-     juste à l'intérieur, restait visible. */
-  padding: 1.5rem 1.25rem 2rem 2.5rem;
+  /* padding-left élargi (1.25rem -> 2.5rem -> 3.25rem) : la marge gauche EST
+     la boîte de défilement de `overflow-x: auto` ci-dessous — tout ce qui
+     déborde à gauche de cette boîte est purement et simplement rogné, pas
+     juste visuellement débordé. `.solfa-voice-row .solfa-label` en rangée
+     (bouton « + » paroles + abréviation + bouton poubelle voix, ~2.9rem) y
+     loge en overlay `position:absolute`, `justify-content:flex-end` — les
+     enfants les plus à GAUCHE dans le DOM (donc le bouton « + » paroles,
+     premier enfant) sont poussés hors de cette boîte quand le contenu total
+     dépasse le padding : c'est arrivé une première fois avec juste
+     abréviation + « + » (~2.15rem, fixé en passant à 2.5rem), puis à nouveau
+     à l'ajout du bouton poubelle par voix/système (~2.9rem, d'où 3.25rem). */
+  padding: 1.5rem 1.25rem 2rem 3.25rem;
   overflow-x: auto;
 }
 
@@ -1175,6 +1186,45 @@
   border-color: var(--solfa-ink);
 }
 
+/* Bouton poubelle : à côté de l'abréviation, dans le même overlay que le "+"
+   paroles — supprime CETTE voix pour CE système (menu à 2 choix : ce
+   système uniquement, ou à partir d'ici jusqu'à la fin). Même chrome que
+   `.solfa-voice-lyrics-plus` mais sans bordure (cohérent avec
+   `.solfa-lyrics-trash`). */
+.solfa-voice-trash {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 0.85rem;
+  height: 0.85rem;
+  flex: 0 0 auto;
+  border: none;
+  background: transparent;
+  color: var(--solfa-muted);
+  cursor: pointer;
+  padding: 0;
+  opacity: 0;
+  pointer-events: auto;
+  transition: opacity 0.12s ease, color 0.12s ease;
+}
+
+.solfa-voice-row:hover .solfa-voice-trash,
+.solfa-voice-trash:focus-visible {
+  opacity: 1;
+}
+
+.solfa-voice-trash:hover {
+  color: var(--err);
+}
+
+.solfa-voice-trash:disabled {
+  cursor: not-allowed;
+}
+
+.solfa-voice-trash:disabled:hover {
+  color: var(--solfa-muted);
+}
+
 /* Contenu de la rangée : les mesures s'y distribuent */
 .solfa-row-content {
   flex: 1;
@@ -1747,13 +1797,13 @@
 
 .solfa-score--dense-measure {
   --solfa-sep-w: 0.85rem;
-  --solfa-font-size: 0.82rem;
+  --solfa-font-size: calc(0.82rem * var(--solfa-font-scale));
 }
 
 @media (max-width: 640px) {
   .solfa-score--dense-measure {
     --solfa-sep-w: 0.65rem;
-    --solfa-font-size: 0.72rem;
+    --solfa-font-size: calc(0.72rem * var(--solfa-font-scale));
   }
 }
 
@@ -1761,7 +1811,7 @@
   .solfa-score {
     --solfa-bar-w: 0.55rem;
     --solfa-sep-w: 0.9rem;
-    --solfa-font-size: 0.78rem;
+    --solfa-font-size: calc(0.78rem * var(--solfa-font-scale));
     padding: 1rem 0.5rem 1.5rem 1.75rem;
   }
 
@@ -1781,7 +1831,7 @@
   }
 
   .solfa-score {
-    --solfa-lyric-font-size: 0.68rem;
+    --solfa-lyric-font-size: calc(0.68rem * var(--solfa-font-scale));
   }
 }
 
@@ -1833,6 +1883,7 @@
   .solfa-lyrics-plus,
   .solfa-lyrics-trash,
   .solfa-voice-lyrics-plus,
+  .solfa-voice-trash,
   .solfa-voice-octaves,
   .staff-stage button {
     display: none !important;
@@ -1919,11 +1970,24 @@
      l'interligne UNIQUEMENT à l'impression (l'écran garde son confort de
      lecture/clic) : ça rétrécit la hauteur de CHAQUE système, donc le pire
      cas d'un système repoussé en bloc — sans jamais rien masquer, juste plus
-     petit sur le papier (résolution d'impression ≫ résolution écran). */
+     petit sur le papier (résolution d'impression ≫ résolution écran).
+
+     PIÈGE corrigé (régression du fix ci-dessus) : cette réduction se CUMULE
+     avec le rétrécissement par cellule dense (`beatInputFontScale`,
+     solfaScore.ts) qui multiplie CETTE MÊME variable — une mesure
+     uniformément dense (ex. measure 7 de Regina Coeli, cf. docs/error.png)
+     tombait donc à 0,78rem × plancher 0,7 ≈ 9,5px, assez petit pour que les
+     apostrophes/points du sol-fa se collent visuellement (« mots » qui
+     paraissent fusionnés). 0,80rem/0,70rem (+ `FONT_SHRINK_FLOOR` remonté à
+     0,78 dans solfaScore.ts) restaure le pire cas au niveau déjà validé à
+     l'écran avant ce fix (0,9rem × 0,7 ≈ 0,63rem) — perte de compacité
+     négligeable, la propriété « Taille de police » (ScorePropertiesDrawer)
+     reste le levier si l'auto ne convient toujours pas pour une partition
+     donnée. */
   .solfa-score {
-    --solfa-font-size: 0.78rem !important;
-    --solfa-line-h: 1.2rem !important;
-    --solfa-lyric-font-size: 0.68rem !important;
+    --solfa-font-size: calc(0.8rem * var(--solfa-font-scale)) !important;
+    --solfa-line-h: calc(1.2rem * var(--solfa-font-scale)) !important;
+    --solfa-lyric-font-size: calc(0.7rem * var(--solfa-font-scale)) !important;
   }
 
   .solfa-system {

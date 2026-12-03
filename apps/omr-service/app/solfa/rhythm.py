@@ -29,6 +29,9 @@ DIVISIONS_PER_BEAT = 4
 # Divisions par temps en mesure composée (temps = noire pointée = 6 doubles).
 COMPOUND_DIVISIONS_PER_BEAT = 6
 
+# Divisions par temps en 2/2 (alla breve, temps = blanche = 8 doubles).
+HALF_DIVISIONS_PER_BEAT = 8
+
 # (valeur en divisions, type MusicXML, nb de points) — trié par valeur décroissante.
 _NOTE_TABLE: List[Tuple[int, str, int]] = [
     (16, "whole", 0),
@@ -104,6 +107,10 @@ def classify_meter(numerator: int, denominator: int) -> Meter:
     - 5/8 6/8 10/8 : grille sol-fa = N croches (2 divisions) — dialecte
       chorale / fihirana (6/8 → ``| 1 : 2 : 3 ! 4 : 5 : 6 |``, pas 2/4).
     - 9/8 12/8 : composé (temps = noire pointée, 6 divisions).
+    - 2/2 (alla breve, ``¢``) : 2 pulsations de BLANCHE (8 divisions) —
+      ``| d : r |``. En sol-fa tonique le chiffre du bas ne fait que nommer la
+      valeur qui porte la pulsation (Curwen) : 2/2 = 2 temps, pas 4 noires. Une
+      noire y vaut donc ½ temps (``.``), une croche ¼ (``,``).
     """
     if denominator == 8 and numerator in (5, 6, 10):
         # Croches : même capacité MusicXML que l'ancien 6/8 composé (12 div),
@@ -111,6 +118,8 @@ def classify_meter(numerator: int, denominator: int) -> Meter:
         return Meter(numerator, 8, 2, False)
     if denominator == 8 and numerator % 3 == 0 and numerator > 3:
         return Meter(numerator // 3, 8, COMPOUND_DIVISIONS_PER_BEAT, True)
+    if denominator == 2 and numerator == 2:
+        return Meter(2, 2, HALF_DIVISIONS_PER_BEAT, False)
     if denominator == 4 and numerator in (2, 3, 4, 5):
         return Meter(numerator, denominator, DIVISIONS_PER_BEAT, False)
     if denominator == 16 and 1 <= numerator <= 24:

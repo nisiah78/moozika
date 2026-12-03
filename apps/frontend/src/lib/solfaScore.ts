@@ -170,7 +170,14 @@ export function buildSolfaSystems(
     // (barres vides si silence) pour coller au layout SATB du recueil.
     // Une voix ajoutée par divisi (enterMeasure) apparaît dès le système qui
     // atteint sa mesure d'entrée, même si elle est encore silencieuse.
+    // `exitMeasure` (symétrique, « supprimer à partir d'ici ») masque la
+    // voix dès que CE système commence à partir de la coupure — prioritaire
+    // sur tout le reste (y compris i===0/entered) : une fois coupée, la voix
+    // ne doit plus jamais réapparaître, contrairement à `entered` qui ne
+    // revient jamais à `false` de lui-même.
     const visible = voiceLines.filter((vl, i) => {
+      const exit = result.voices[i]?.model?.exitMeasure;
+      if (exit != null && exit <= start) return false;
       if (i === 0 || entered[i]) return true;
       const enter = result.voices[i]?.model?.enterMeasure;
       return enter != null && enter < end;
@@ -223,7 +230,7 @@ const DENSE_BEAT_MAX_GROW = 3.5;
  * dans `computeBeatFlexGrow` ci-dessous) : le grandissement de colonne a
  * déjà fait le plus gros du travail, la police n'a besoin de céder qu'au-delà
  * de ça. */
-const FONT_SHRINK_START_GENEROUS = 9;
+const FONT_SHRINK_START_GENEROUS = 6;
 
 /** Seuil « serré » — même valeur que `DENSE_BEAT_THRESHOLD`, le seuil à
  * partir duquel une cellule serait candidate au grandissement : utilisé
@@ -248,7 +255,18 @@ const FONT_SHRINK_START_GENEROUS = 9;
  * de cette tâche, à traiter séparément si demandé. */
 const FONT_SHRINK_START_TIGHT = DENSE_BEAT_THRESHOLD;
 
-const FONT_SHRINK_FLOOR = 0.7;
+/** Remonté de 0,7 à 0,78 (docs/error.png) : ce plancher se MULTIPLIE avec
+ * `--solfa-font-size`, qui a depuis baissé à l'impression (globals.css,
+ * `@media print .solfa-score`, commentaire "PIÈGE corrigé") pour réduire la
+ * hauteur des systèmes — le cumul des deux réductions descendait sous le
+ * seuil de lisibilité : apostrophes/points du sol-fa collés au point de
+ * paraître fusionnés sur une mesure uniformément dense (measure 7 de Regina
+ * Coeli KV276). 0,78 restaure, une fois combiné à la base d'impression
+ * remontée en parallèle, le pire cas déjà validé à l'écran avant ce fix
+ * (~0,9rem × 0,7). Si l'automatique ne suffit toujours pas pour une
+ * partition donnée, `--solfa-font-scale` (ScorePropertiesDrawer → « Taille
+ * de police ») permet un réglage manuel qui s'applique par-dessus. */
+const FONT_SHRINK_FLOOR = 0.78;
 
 /** Exposé pour les cellules hors du calcul de densité (triolets, cf.
  * `voiceTriplets`) : elles gardent le seuil généreux par défaut. */

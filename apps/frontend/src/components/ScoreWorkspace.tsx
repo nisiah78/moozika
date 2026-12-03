@@ -82,6 +82,9 @@ export function ScoreWorkspace({
   // persisté, actif à l'écran et à l'export tant qu'elle reste ouverte.
   // `null` = mise en page automatique (cf. ScorePropertiesDrawer).
   const [measuresPerLine, setMeasuresPerLine] = useState<number | null>(null);
+  // Taille de police (sol-fa) : même durée de vie que measuresPerLine
+  // ci-dessus. `null` = Auto (tailles écran/impression automatiques).
+  const [fontScale, setFontScale] = useState<number | null>(null);
   /**
    * Mode édition. Le design suppose deux modes ; l'app était toujours éditable.
    * En lecture, la feuille reçoit `.moo-sheet--read` qui masque les affordances
@@ -177,6 +180,7 @@ export function ScoreWorkspace({
               tempo: quarterBpm,
               triplets: v.model.triplets,
               enterMeasure: v.model.enterMeasure,
+              exitMeasure: v.model.exitMeasure,
               lyricsRanges: v.model.lyricsRanges,
               partName: v.model.partName || cv.model.partName,
               dohOctave: v.model.dohOctave ?? cv.model.dohOctave,
@@ -557,6 +561,7 @@ export function ScoreWorkspace({
               onTempoChange={setTempo}
               onChange={setResult}
               measuresPerLine={measuresPerLine}
+              fontScale={fontScale}
             />
           </div>
         </div>
@@ -578,6 +583,8 @@ export function ScoreWorkspace({
           mode={mode}
           measuresPerLine={measuresPerLine}
           onMeasuresPerLineChange={setMeasuresPerLine}
+          fontScale={fontScale}
+          onFontScaleChange={setFontScale}
           onClose={() => setPropertiesOpen(false)}
           onApply={(draft, keyId) => void applyProperties(draft, keyId)}
         />

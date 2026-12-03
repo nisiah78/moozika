@@ -10,8 +10,13 @@ import {
   forwardRef,
   useImperativeHandle,
   memo,
+  type CSSProperties,
 } from "react";
 import { flushSync } from "react-dom";
+
+/** `style` avec une variable CSS custom (`--solfa-font-scale`) — le type
+    `CSSProperties` de React n'autorise que les propriétés connues. */
+type CSSPropertiesWithVars = CSSProperties & Record<`--${string}`, string | number>;
 import type { Measure as ModelMeasure, ScoreResult, TripletMark, VoiceModel } from "@/lib/types";
 import { TempoControl } from "@/components/TempoControl";
 import { IconTrash } from "@/components/icons";
@@ -37,10 +42,13 @@ import {
 import type { TempoSettings } from "@/lib/tempo";
 import {
   cloneScore,
+  cutVoiceFromMeasure,
   parseSolfaNotation,
   rebuildVoiceNotation,
   regenerateFromModels,
+  restoreVoiceToSystem,
   shiftVoiceOctave,
+  silenceVoiceRange,
   splitVoiceForDivisi,
 } from "@/lib/scoreEdit";
 import { isPercussionVoice, voiceAbbr } from "@/lib/voiceAbbr";
@@ -69,6 +77,7 @@ import {
 } from "@/lib/measureDirectives";
 import { MeasureDirectiveMenu } from "@/components/MeasureDirectiveMenu";
 import { AddVoiceMenu } from "@/components/AddVoiceMenu";
+import { VoiceCutMenu } from "@/components/VoiceCutMenu";
 import { BeatAnnotationMenu } from "@/components/BeatAnnotationMenu";
 import {
   applyBeatAnnotation,
@@ -676,6 +685,8 @@ const SolfaSystemBlock = memo(function SolfaSystemBlock({
   printMode,
   onTripletPlusClick,
   onAddVoice,
+  onOpenVoiceCutMenu,
+  isVoicePercussion,
 }: {
   system: SolfaSystem;
   lyricsLines: LyricsState[];
@@ -750,7 +761,21 @@ const SolfaSystemBlock = memo(function SolfaSystemBlock({
     clientX: number,
     clientY: number,
   ) => void;
-  onAddVoice: (measureAbs: number, clientX: number, clientY: number) => void;
+  onAddVoice: (
+    measureAbs: number,
+    clientX: number,
+    clientY: number,
+    visibleVoiceNames: string[],
+  ) => void;
+  onOpenVoiceCutMenu: (
+    voiceName: string,
+    fromMeasureAbs: number,
+    toMeasureAbsExclusive: number,
+    alreadySilentHere: boolean,
+    clientX: number,
+    clientY: number,
+  ) => void;
+  isVoicePercussion: (voiceName: string) => boolean;
 }) {
   const N = system.voices[0]?.measures.length ?? 0;
 
@@ -946,7 +971,31 @@ const SolfaSystemBlock = memo(function SolfaSystemBlock({
                 +
               </button>
               <span className="solfa-abbr">{voiceAbbr(voice.name)}</span>
-              
+              {!isVoicePercussion(voice.name) && (
+                <button
+                  type="button"
+                  className="solfa-voice-trash"
+                  title={`Supprimer la voix ${voice.name} sur ce système`}
+                  disabled={readOnly || busy}
+                  aria-label={`Supprimer la voix ${voice.name} sur ce système`}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    const r = e.currentTarget.getBoundingClientRect();
+                    onOpenVoiceCutMenu(
+                      voice.name,
+                      sysStart,
+                      sysStart + voice.measures.length,
+                      voice.isRestOnly,
+                      r.left,
+                      r.bottom + 4,
+                    );
+                  }}
+                >
+                  <IconTrash size={10} />
+                </button>
+              )}
+
             </div>
 
             <div className="solfa-row-content">
@@ -1231,7 +1280,12 @@ const SolfaSystemBlock = memo(function SolfaSystemBlock({
                       e.preventDefault();
                       e.stopPropagation();
                       const r = (e.target as HTMLElement).getBoundingClientRect();
-                      onAddVoice(measureAbs, r.left, r.bottom + 4);
+                      onAddVoice(
+                        measureAbs,
+                        r.left,
+                        r.bottom + 4,
+                        system.voices.map((v) => v.name),
+                      );
                     }}
                   >
                     +
@@ -1413,11 +1467,20 @@ type SolfaScoreProps = {
    * à l'impression : il doit rester valide jusqu'à l'export.
    */
   measuresPerLine?: number | null;
+  /**
+   * Override manuel de la taille de police (propriété de la partition
+   * ouverte, cf. ScorePropertiesDrawer). 1 = 100 %. `null`/`undefined` →
+   * Auto : tailles automatiques écran/impression (`--solfa-font-scale`
+   * retombe sur 1 dans globals.css) + rétrécissement par cellule dense
+   * (`beatInputFontScale`), inchangés. Contrairement à l'auto, l'override
+   * reste identique à l'écran et à l'impression.
+   */
+  fontScale?: number | null;
 };
 
 export const SolfaScore = forwardRef<SolfaScoreHandle, SolfaScoreProps>(
   function SolfaScore(
-    { result, tempo, onTempoChange, onChange, readOnly, measuresPerLine },
+    { result, tempo, onTempoChange, onChange, readOnly, measuresPerLine, fontScale },
     ref,
   ) {
   const [lyricsLines, setLyricsLines] = useState<LyricsState[]>([{}]);
@@ -1459,6 +1522,17 @@ export const SolfaScore = forwardRef<SolfaScoreHandle, SolfaScoreProps>(
   } | null>(null);
   const [addVoiceMenu, setAddVoiceMenu] = useState<{
     measureAbs: number;
+    x: number;
+    y: number;
+    /** Noms des voix déjà visibles sur le système cliqué (pour en déduire
+        celles qui existent ailleurs dans la partition mais manquent ici). */
+    visibleVoiceNames: string[];
+  } | null>(null);
+  const [voiceCutMenu, setVoiceCutMenu] = useState<{
+    voiceName: string;
+    fromMeasureAbs: number;
+    toMeasureAbsExclusive: number;
+    alreadySilentHere: boolean;
     x: number;
     y: number;
   } | null>(null);
@@ -1938,6 +2012,7 @@ export const SolfaScore = forwardRef<SolfaScoreHandle, SolfaScoreProps>(
             partName: voice.name,
             triplets: voice.model.triplets,
             enterMeasure: voice.model.enterMeasure,
+            exitMeasure: voice.model.exitMeasure,
           };
           for (
             let mi = 0;
@@ -2502,6 +2577,14 @@ export const SolfaScore = forwardRef<SolfaScoreHandle, SolfaScoreProps>(
     [result.voices],
   );
 
+  const isVoicePercussion = useCallback(
+    (voiceName: string) => {
+      const voice = result.voices.find((v) => v.name === voiceName);
+      return voice ? isPercussionVoice(voice) : false;
+    },
+    [result.voices],
+  );
+
   const handleOpenDirective = useCallback((measureAbs: number, x: number, y: number) => {
     setDirectiveMenu({ measureAbs, x, y });
   }, []);
@@ -2666,6 +2749,7 @@ export const SolfaScore = forwardRef<SolfaScoreHandle, SolfaScoreProps>(
                 partName: voice.name,
                 triplets: voice.model.triplets,
                 enterMeasure: voice.model.enterMeasure,
+                exitMeasure: voice.model.exitMeasure,
               };
               for (
                 let mi = 0;
@@ -2960,8 +3044,8 @@ export const SolfaScore = forwardRef<SolfaScoreHandle, SolfaScoreProps>(
   );
 
   const handleOpenAddVoice = useCallback(
-    (measureAbs: number, x: number, y: number) => {
-      setAddVoiceMenu({ measureAbs, x, y });
+    (measureAbs: number, x: number, y: number, visibleVoiceNames: string[]) => {
+      setAddVoiceMenu({ measureAbs, x, y, visibleVoiceNames });
     },
     [],
   );
@@ -2976,6 +3060,90 @@ export const SolfaScore = forwardRef<SolfaScoreHandle, SolfaScoreProps>(
       );
     },
     [onChange, persistPendingAndMutateScore],
+  );
+
+  const handleOpenVoiceCutMenu = useCallback(
+    (
+      voiceName: string,
+      fromMeasureAbs: number,
+      toMeasureAbsExclusive: number,
+      alreadySilentHere: boolean,
+      x: number,
+      y: number,
+    ) => {
+      setVoiceCutMenu({
+        voiceName,
+        fromMeasureAbs,
+        toMeasureAbsExclusive,
+        alreadySilentHere,
+        x,
+        y,
+      });
+    },
+    [],
+  );
+
+  /**
+   * `silenceVoiceRange`/`cutVoiceFromMeasure` mutent directement `notation`
+   * (pas via une grille locale) — passer par `persistPendingAndMutateScore`
+   * les ferait écraser par sa boucle de re-parse (elle reconstruit la
+   * notation de CHAQUE voix depuis `collectPendingGrids()`, capturée AVANT
+   * la mutation). Même flux que `shiftVoiceOctaveAndRegen`, qui a le même
+   * problème (mutation directe du modèle d'une voix existante).
+   */
+  const applyVoiceRangeMutation = useCallback(
+    async (mutate: (score: ScoreResult) => ScoreResult) => {
+      if (!onChange) return;
+      await flushCurrent();
+      await runExclusive(async () => {
+        setBusy(true);
+        setError(null);
+        try {
+          const next = mutate(latestResultRef.current);
+          const regenerated = await regenerateFromModels(next, next.voices);
+          latestResultRef.current = regenerated;
+          onChangeRef.current?.(regenerated);
+        } catch (e) {
+          setError(e instanceof Error ? e.message : String(e));
+        } finally {
+          setBusy(false);
+        }
+      });
+    },
+    [onChange, flushCurrent, runExclusive],
+  );
+
+  /** « Vider ce système uniquement » : silence réel sur la plage de mesures
+      du système cliqué seulement, le reste de la partition est intact. */
+  const silenceVoiceRangeAndRegen = useCallback(
+    (voiceName: string, fromMeasureAbs: number, toMeasureAbsExclusive: number) => {
+      setVoiceCutMenu(null);
+      void applyVoiceRangeMutation((score) =>
+        silenceVoiceRange(score, voiceName, fromMeasureAbs, toMeasureAbsExclusive),
+      );
+    },
+    [applyVoiceRangeMutation],
+  );
+
+  /** « Supprimer à partir d'ici » : silence réel + `exitMeasure` pour masquer
+      la voix de ce système et de tous les suivants (`cutVoiceFromMeasure`
+      porte déjà la contrainte anti-percussion). */
+  const cutVoiceAndRegen = useCallback(
+    (voiceName: string, fromMeasureAbs: number) => {
+      setVoiceCutMenu(null);
+      void applyVoiceRangeMutation((score) => cutVoiceFromMeasure(score, voiceName, fromMeasureAbs));
+    },
+    [applyVoiceRangeMutation],
+  );
+
+  /** « Ajouter les voix » (section du même menu que le divisi) : réintègre
+      sur ce système une voix qui existe ailleurs dans la partition. */
+  const addMissingVoiceAndRegen = useCallback(
+    (measureAbs: number, voiceName: string) => {
+      setAddVoiceMenu(null);
+      void applyVoiceRangeMutation((score) => restoreVoiceToSystem(score, voiceName, measureAbs));
+    },
+    [applyVoiceRangeMutation],
   );
 
   const applyAnnotationAndRegen = useCallback(
@@ -3020,6 +3188,11 @@ export const SolfaScore = forwardRef<SolfaScoreHandle, SolfaScoreProps>(
   return (
     <article
       className={`solfa-score${denseLayout ? " solfa-score--dense-measure" : ""}`}
+      style={
+        fontScale != null
+          ? ({ "--solfa-font-scale": fontScale } as CSSPropertiesWithVars)
+          : undefined
+      }
     >
       <header className="solfa-score__header">
         <p className="solfa-score__meta-left">
@@ -3127,6 +3300,8 @@ export const SolfaScore = forwardRef<SolfaScoreHandle, SolfaScoreProps>(
             primaryVoiceName={primaryVoiceName}
             onTripletPlusClick={handleTripletPlusClick}
             onAddVoice={handleOpenAddVoice}
+            onOpenVoiceCutMenu={handleOpenVoiceCutMenu}
+            isVoicePercussion={isVoicePercussion}
           />
         ))}
       </div>
@@ -3149,10 +3324,39 @@ export const SolfaScore = forwardRef<SolfaScoreHandle, SolfaScoreProps>(
             name: v.name,
             label: `${voiceAbbr(v.name)} · ${v.name}`,
           }))}
+          missingVoices={result.voices
+            .filter((v) => !addVoiceMenu.visibleVoiceNames.includes(v.name))
+            .map((v) => ({
+              name: v.name,
+              label: `${voiceAbbr(v.name)} · ${v.name}`,
+            }))}
           onSelect={(voiceName) =>
             addVoiceAndRegen(addVoiceMenu.measureAbs, voiceName)
           }
+          onAddMissing={(voiceName) =>
+            addMissingVoiceAndRegen(addVoiceMenu.measureAbs, voiceName)
+          }
           onClose={() => setAddVoiceMenu(null)}
+        />
+      )}
+
+      {voiceCutMenu && (
+        <VoiceCutMenu
+          x={voiceCutMenu.x}
+          y={voiceCutMenu.y}
+          voiceName={voiceCutMenu.voiceName}
+          alreadySilentHere={voiceCutMenu.alreadySilentHere}
+          onClearSystem={() =>
+            silenceVoiceRangeAndRegen(
+              voiceCutMenu.voiceName,
+              voiceCutMenu.fromMeasureAbs,
+              voiceCutMenu.toMeasureAbsExclusive,
+            )
+          }
+          onCutFromHere={() =>
+            cutVoiceAndRegen(voiceCutMenu.voiceName, voiceCutMenu.fromMeasureAbs)
+          }
+          onClose={() => setVoiceCutMenu(null)}
         />
       )}
 

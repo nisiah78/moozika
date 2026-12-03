@@ -87,7 +87,9 @@ services:
       context: ./apps/omr-service
       target: runtime
     ports:
-      - "8000:8000"
+      # Hôte 8003 : le 8000 est occupé sur la machine (autre projet). Interne inchangé
+      # (8000), donc OMR_SERVICE_URL=http://omr-service:8000 reste valide.
+      - "8003:8000"
     environment:
       - AUDIVERIS_URL=http://audiveris:8081
       # Attente HTTP omr→audiveris : le split page-par-page cumule N runs → 30 min.

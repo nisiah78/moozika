@@ -129,14 +129,16 @@ def musicxml_from_models(req: FromModelsRequest) -> FromModelsResponse:
             composer=req.composer or "",
             work=req.work or "",
         )
-        voices = [
-            {
-                "name": m.part_name,
-                "notation": to_solfa(m),
-                "model": m.to_dict(),
-            }
-            for m in models
-        ]
+        voices = []
+        for m in models:
+            try:
+                notation = to_solfa(m)
+            except KeyError as exc:
+                # Situe la voix en plus de la mesure (to_solfa) : un modèle SATB a
+                # plusieurs voix, "mesure 2 : ..." seul ne dit pas laquelle.
+                detail = exc.args[0] if exc.args else str(exc)
+                raise KeyError(f"{m.part_name} : {detail}") from exc
+            voices.append({"name": m.part_name, "notation": notation, "model": m.to_dict()})
     except (TypeError, KeyError, ValueError) as exc:
         raise HTTPException(status_code=422, detail=f"modèle invalide: {exc}") from exc
     return FromModelsResponse(musicxml=xml, voices=voices)

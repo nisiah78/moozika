@@ -90,6 +90,16 @@ export interface VoiceModel {
    * non exprimée en MusicXML → à re-attacher après régénération.
    */
   enterMeasure?: number;
+  /**
+   * Symétrique de `enterMeasure` : index (0-based) de la mesure absolue à
+   * partir de laquelle la voix disparaît du rendu sol-fa (« supprimer cette
+   * portée à partir d'ici »). Les mesures à partir de ce point sont déjà
+   * remplacées par des silences réels dans `measures`/`notation` — ce champ
+   * ne fait que masquer visuellement une voix déjà silencieuse, il ne change
+   * pas `measures` par lui-même. Comme `enterMeasure`, jamais exprimée en
+   * MusicXML → à re-attacher après régénération.
+   */
+  exitMeasure?: number;
 }
 
 /** Triolet dans une mesure : 3 notes sur spanBeats (1 ou 2 temps sol-fa). */

@@ -14,6 +14,8 @@ use Symfony\Component\HttpFoundation\Response;
 
 /**
  * Custom write layer for conversion endpoints.
+ *
+ * @implements ProcessorInterface<mixed, ConvertResource>
  */
 final class ConvertProcessor implements ProcessorInterface
 {
@@ -43,20 +45,23 @@ final class ConvertProcessor implements ProcessorInterface
             throw new UnprocessableEntityHttpException('models[] est requis');
         }
 
+        $models = self::objectList($data->models, 'models');
+
         try {
             $result = $this->omr->musicxmlFromModels(
-                $data->models,
+                $models,
                 (string) ($data->title ?? ''),
                 (string) ($data->composer ?? ''),
                 (string) ($data->work ?? ''),
             );
         } catch (\Throwable $e) {
-            throw new HttpException(Response::HTTP_BAD_GATEWAY, $e->getMessage());
+            throw self::omrHttpException($e);
         }
 
         $out = new ConvertResource();
-        $out->musicxml = $result['musicxml'] ?? '';
-        $out->voices = is_array($result['voices'] ?? null) ? $result['voices'] : [];
+        // Forme garantie par OmrClient (vérifiée à l'exécution, pas seulement en PHPDoc).
+        $out->musicxml = $result['musicxml'];
+        $out->voices = $result['voices'];
 
         return $out;
     }
@@ -72,9 +77,12 @@ final class ConvertProcessor implements ProcessorInterface
             throw new UnprocessableEntityHttpException('notation est requis');
         }
 
-        $triplets = $data->triplets;
-        if (null !== $triplets && !is_array($triplets)) {
-            throw new UnprocessableEntityHttpException('triplets doit être un tableau');
+        $triplets = null;
+        if (null !== $data->triplets) {
+            if (!is_array($data->triplets)) {
+                throw new UnprocessableEntityHttpException('triplets doit être un tableau');
+            }
+            $triplets = self::objectList($data->triplets, 'triplets');
         }
 
         $dohOctave = $data->dohOctaveSnake ?? $data->dohOctave ?? 4;
@@ -91,13 +99,66 @@ final class ConvertProcessor implements ProcessorInterface
                 $triplets,
             );
         } catch (\Throwable $e) {
-            throw new HttpException(Response::HTTP_BAD_GATEWAY, $e->getMessage());
+            throw self::omrHttpException($e);
         }
 
         $out = new ConvertResource();
-        $out->model = is_array($result['model'] ?? null) ? $result['model'] : [];
-        $out->musicxml = is_string($result['musicxml'] ?? null) ? $result['musicxml'] : '';
+        // Forme garantie par OmrClient (vérifiée à l'exécution, pas seulement en PHPDoc).
+        $out->model = $result['model'];
+        $out->musicxml = $result['musicxml'];
 
         return $out;
+    }
+
+    /**
+     * Valide qu'une entrée JSON client est une LISTE d'objets (`[{...}, {...}]`),
+     * forme attendue par omr-service pour `models` et `triplets`. Un tableau
+     * associatif, un élément scalaire ou une clé numérique dans un objet est une
+     * requête invalide (422), plutôt qu'un payload transmis tel quel à Python.
+     *
+     * @param array<mixed> $raw
+     *
+     * @return list<array<string, mixed>>
+     */
+    private static function objectList(array $raw, string $field): array
+    {
+        if (!array_is_list($raw)) {
+            throw new UnprocessableEntityHttpException(sprintf('%s doit être une liste', $field));
+        }
+
+        $out = [];
+        foreach ($raw as $i => $item) {
+            if (!is_array($item)) {
+                throw new UnprocessableEntityHttpException(sprintf('%s[%d] doit être un objet', $field, $i));
+            }
+            $object = [];
+            foreach ($item as $key => $value) {
+                if (!is_string($key)) {
+                    throw new UnprocessableEntityHttpException(sprintf('%s[%d] doit être un objet (clés nommées)', $field, $i));
+                }
+                $object[$key] = $value;
+            }
+            $out[] = $object;
+        }
+
+        return $out;
+    }
+
+    /**
+     * `OmrClient` porte le code HTTP d'omr-service dans le code de l'exception
+     * (ex. `new \RuntimeException($detail, 422)`). Un 4xx est une erreur MÉTIER
+     * (le modèle envoyé est invalide, ex. altération non représentable en sol-fa) :
+     * on la restitue telle quelle plutôt que de la maquiller en panne de service.
+     * Seul ce qui n'a PAS de code 4xx exploitable (service injoignable, timeout,
+     * 5xx d'omr-service) devient un vrai 502 Bad Gateway.
+     */
+    private static function omrHttpException(\Throwable $e): HttpException
+    {
+        $code = (int) $e->getCode();
+        if ($code >= 400 && $code < 500) {
+            return new HttpException($code, $e->getMessage(), $e);
+        }
+
+        return new HttpException(Response::HTTP_BAD_GATEWAY, $e->getMessage(), $e);
     }
 }
